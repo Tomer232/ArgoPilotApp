@@ -85,6 +85,17 @@ seed_if_empty() {
     "cd $APP/services/registry-service && .venv/bin/python seed.py"
 }
 
+# Fail unless North block's photo route answers 200 (a photo) or 404 (none yet). It reads the
+# plot_photos table, and S3 when there is a photo, so a database seeded with an older schema
+# or a broken S3 role is a red deploy (both give 503), not a quiet green one.
+check_photo_route() {
+  local code
+  code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 \
+    http://127.0.0.1:8000/v1/plots/c8f3d1b0-4d2e-5a1b-8b22-1d6e3f702002/photo || true)"
+  echo "photo route (North block) -> $code"
+  [ "$code" = "200" ] || [ "$code" = "404" ]
+}
+
 check_arguments "$@"
 SHA="$1"
 check_s3_settings
@@ -112,6 +123,7 @@ systemctl restart $UNITS
 
 wait_for http://127.0.0.1:8000/health
 wait_for http://127.0.0.1:8000/v1/farms
+check_photo_route
 wait_for http://127.0.0.1:8001/health
 wait_for http://127.0.0.1:8002/health
 wait_for http://127.0.0.1:3000/
