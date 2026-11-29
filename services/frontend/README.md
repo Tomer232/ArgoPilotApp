@@ -36,6 +36,29 @@ npm audit --omit=dev --audit-level=high   # known vulnerabilities in production 
 | `PLANNER_TIMEOUT_SECONDS` | `20` | Wait this long for a plan. Longer than the planner's own worst case, so its 503 still arrives |
 | `HEALTH_TIMEOUT_SECONDS` | `2` | Wait this long for each `/health` |
 
+## UI test (Playwright)
+
+`tests/grower-path.spec.ts` walks the grower's path in a real Chromium: open `/`, open North block, see today's answer ("Water for ..." or "No irrigation today") and the Photo panel's "No photo of this plot yet.". It proves that the five pieces work together and the page renders a plan: registry, weather, planner and the production build of this site.
+
+```bash
+npx playwright install chromium   # once (CI adds --with-deps for the system libraries)
+npm run test:ui                   # the same as: npx playwright test
+npx playwright test --ui          # watch every step
+npx playwright show-report        # the HTML report from the last run
+```
+
+`playwright.config.ts` starts its own copy of the system, one after the other, each waiting for its `/health` (the site: `/`), on ports that never clash with the stack on 3000 and 8000-8002:
+
+| Port | What |
+| --- | --- |
+| 8901 | `tests/fake-open-meteo.py`, a stdlib Python server: the same ET0 and rain for every point, for the days starting today |
+| 8900 | registry-service on a freshly seeded SQLite file in the system temp folder (`seed_registry.sh`) |
+| 8902 | weather-service, with `PROVIDER_BASE_URL` pointing at the fake |
+| 8903 | planner-service |
+| 3900 | this site: `npm run build && npm run start` |
+
+Every setting is passed as an environment variable, which wins over any `.env`, so no settings file is needed. Open-Meteo and AWS are not needed: the forecast comes from the fake, and the registry gets an empty `AWS_S3_BUCKET` and no credentials (the seeded plot has no photo, so S3 is never called). Needs `uv` and `python3`. In CI the `frontend-ui` job runs it and uploads `playwright-report/` and `test-results/` (traces of a failed run). Vitest only reads `src/`, and Playwright only `tests/`.
+
 ## Pages
 
 | Address | What it shows |
