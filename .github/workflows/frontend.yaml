@@ -68,8 +68,29 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Audit production dependencies
-        run: npm audit --omit=dev --audit-level=high
+      # Fail only on a critical advisory; a high one leaves the job green (tasks/p3.md).
+      - name: Audit dependencies (fail only on critical)
+        run: npm audit --audit-level=critical
+
+      # The same threshold through our gate, which prints every finding with its severity,
+      # and proves it while the lockfile is clean: a critical report must fail, a high one pass.
+      - name: Gate on the real report
+        run: |
+          npm audit --json > audit.json || true
+          node ../../ci/audit/npm_audit_gate.mjs audit.json
+
+      - name: Gate fails on a critical finding (fixture)
+        run: |
+          if node ../../ci/audit/npm_audit_gate.mjs ../../ci/audit/fixtures/npm-critical.json; then
+            echo "The gate passed a critical finding."; exit 1
+          fi
+
+      - name: Gate passes a high finding (fixture)
+        run: node ../../ci/audit/npm_audit_gate.mjs ../../ci/audit/fixtures/npm-high.json
+
+      - name: Gate unit tests
+        working-directory: .
+        run: node --test ci/audit/
 
   # The grower's path in a real browser, against the whole system started by playwright.config.ts:
   # registry on a fresh SQLite file, weather on a fake Open-Meteo, planner, and the production build.
