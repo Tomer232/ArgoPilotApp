@@ -34,6 +34,10 @@ def pytest_configure(config):
     """
     if ON_POSTGRES and not (make_url(os.environ["TEST_DATABASE_URL"]).database or "").endswith("_test"):
         raise pytest.UsageError("TEST_DATABASE_URL must name a database ending in _test (it is wiped).")
+    if ON_POSTGRES and config.getoption("numprocesses", None):
+        raise pytest.UsageError(
+            "TEST_DATABASE_URL runs every test on one shared database, so it must run serially: drop -n."
+        )
 
 
 @pytest.fixture(scope="session", autouse=True)

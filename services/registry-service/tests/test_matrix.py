@@ -137,17 +137,32 @@ FIELD_CASES = (
 )
 
 
+def plot_count(client) -> int:
+    """How many plots are stored."""
+    return len(client.get("/v1/plots").json())
+
+
 @pytest.mark.parametrize("case, changes, expected", FIELD_CASES, ids=[c[0] for c in FIELD_CASES])
 def test_post_plot_field(client, case, changes, expected):
     body = plot_body(name=f"Matrix {case}"[:200])  # a unique name, unless the case changes it
     body.update(changes)
-    check(client.post("/v1/plots", json=body), expected)
+    response = client.post("/v1/plots", json=body)
+    check(response, expected)
+    if response.status_code == 201:
+        assert client.get(f"/v1/plots/{response.json()['id']}").json() == response.json()
+        assert plot_count(client) == 5
+    else:
+        assert plot_count(client) == 4  # nothing stored
 
 
 @pytest.mark.parametrize("case, changes, expected", FIELD_CASES, ids=[c[0] for c in FIELD_CASES])
 def test_patch_plot_field(client, case, changes, expected):
     # On PATCH, "201" cases are valid changes and answer 200.
-    check(client.patch(f"/v1/plots/{NORTH_BLOCK}", json=changes), 200 if expected == 201 else expected)
+    before = client.get(f"/v1/plots/{NORTH_BLOCK}").json()
+    response = client.patch(f"/v1/plots/{NORTH_BLOCK}", json=changes)
+    check(response, 200 if expected == 201 else expected)
+    stored = client.get(f"/v1/plots/{NORTH_BLOCK}").json()
+    assert stored == (response.json() if response.status_code == 200 else before)
 
 
 def test_text_fields_round_trip(client):
@@ -209,7 +224,13 @@ PROTOCOL_CASES = [
 
 @pytest.mark.parametrize("case, method, path, body, content_type, expected", PROTOCOL_CASES, ids=[c[0] for c in PROTOCOL_CASES])
 def test_protocol(client, case, method, path, body, content_type, expected):
+    farms_before = client.get("/v1/farms").json()
     response = send_raw(client, method, path, body, content_type) if body is not None else client.request(method, path, follow_redirects=False)
+    farms_after = client.get("/v1/farms").json()
+    if response.status_code == 201 and path == "/v1/farms":
+        assert farms_after == farms_before + [response.json()]  # stored as answered
+    elif response.status_code >= 400:
+        assert farms_after == farms_before  # a refused request changes nothing
     if 300 <= response.status_code < 400:
         return  # a redirect is not an error; the report shows where it points
     if method == "HEAD":
@@ -298,7 +319,12 @@ def test_broken_database(db_path, case, breaker, method, path, expected):
     try:
         client = matrix_client()
         body = {"name": "X"} if method == "POST" else None
-        check(client.request(method, path, json=body), expected, allow_503=True)
+        response = client.request(method, path, json=body)
+        check(response, expected, allow_503=True)
+        if response.status_code == 200:
+            assert response.json()  # a real answer: the farms, the emitters, a plot, or the health status
+        if path == "/health" and response.status_code == 200:
+            assert response.json() == {"status": "ok"}
     finally:
         if db_path.exists() and db_path.is_file():
             os.chmod(db_path, 0o644)  # let pytest clean up the temp folder
@@ -417,3 +443,6 @@ def test_reads_during_writes(client):
 
     responses = in_parallel(30, request)
     assert all(r.status_code in (200, 201) for r in responses), [r.status_code for r in responses]
+    stored = {plot["name"] for plot in client.get("/v1/plots").json()}
+    assert {f"Busy {i}" for i in range(1, 30, 2)} <= stored  # every write was kept
+    assert len(stored) == 4 + 15

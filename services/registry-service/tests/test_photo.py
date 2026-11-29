@@ -101,8 +101,11 @@ def test_second_upload_overwrites_object_and_row(client, s3):
 
 @pytest.mark.parametrize("content_type", ["image/jpeg", "image/png", "image/webp"])
 def test_every_allowed_type_is_accepted(client, s3, content_type):
-    """The three image types the spec allows."""
+    """The three image types the spec allows, stored and served back with that type."""
     assert upload(client, content_type=content_type).status_code == 201
+    assert s3.get_object(Bucket=BUCKET, Key=NORTH_KEY)["ContentType"] == content_type
+    assert stored_rows() == [{"plot_id": NORTH_BLOCK, "key": NORTH_KEY, "content_type": content_type}]
+    assert client.get(PHOTO_URL).headers["content-type"] == content_type
 
 
 def test_exactly_5_mb_is_accepted(client, s3):

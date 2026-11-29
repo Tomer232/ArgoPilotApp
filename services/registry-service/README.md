@@ -72,6 +72,8 @@ uv run pytest          # SQLite: 533 passed, 2 skipped (PostgreSQL-only tests), 
 
 `uv run pytest --cov` checks 100% line and branch coverage.
 
+`uv run pytest -n auto --cov` runs the tests in parallel, one process per CPU (`pytest-xdist`). `pytest-randomly` shuffles the order on every run and prints the seed (`Using --randomly-seed=...`); `--randomly-seed=<seed>` repeats that order. Each worker process seeds its own SQLite file once (the session `seeded_db` fixture, in that worker's temp folder) and every test copies it, and each worker has its own fake AWS credentials and moto bucket, so tests pass in any order and in parallel.
+
 `uv audit --locked --preview-features audit-command` checks `uv.lock` for known vulnerabilities (O149).
 
 Tests need no `.env`. Each test gets its own copy of a freshly seeded SQLite file.
@@ -82,6 +84,8 @@ Tests need no `.env`. Each test gets its own copy of a freshly seeded SQLite fil
 sudo -u postgres createdb -O registry registry_test
 TEST_DATABASE_URL='postgresql+psycopg://registry:<password>@localhost:5432/registry_test?connect_timeout=3&options=-c%20statement_timeout%3D5000' uv run pytest
 ```
+
+PostgreSQL mode runs serially: every test drops and re-seeds the same database, so two workers would wipe each other's data. With `TEST_DATABASE_URL` set, `-n` is refused with a clear message (`tests/conftest.py`).
 
 Result: 433 passed, 17 skipped. The skipped ones break a SQLite file (missing, read-only, corrupt, locked), which doesn't exist on PostgreSQL. Two tests run only on PostgreSQL: the farm-row lock during plot writes, and the all-or-nothing seed.
 
