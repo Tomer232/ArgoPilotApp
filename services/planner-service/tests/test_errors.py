@@ -13,7 +13,10 @@ def test_unknown_url_is_404(client):
 
 def test_docs_are_on(client):
     """The frontend's prompt reads the API at /docs (Y13)."""
-    assert client.get("/docs").status_code == 200
+    docs = client.get("/docs")
+    assert docs.status_code == 200
+    assert docs.headers["content-type"].startswith("text/html")
+    assert "swagger" in docs.text.lower()
     assert client.get("/openapi.json").json()["info"]["title"] == "AgroPilot planner-service"
 
 

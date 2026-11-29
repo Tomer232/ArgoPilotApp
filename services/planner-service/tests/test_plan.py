@@ -252,7 +252,12 @@ def test_bad_start_pct_is_422_and_calls_nobody(client, services, start_pct):
 
 @pytest.mark.parametrize("start_pct", ["0", "100", "12.5"])
 def test_start_pct_edges_are_accepted(client, services, start_pct):
-    assert client.get(PLAN_URL, params={"start_pct": start_pct}).status_code == 200
+    """The edges give a full plan that echoes the start level asked for."""
+    response = client.get(PLAN_URL, params={"start_pct": start_pct})
+    assert response.status_code == 200
+    body = response.json()
+    assert body["start_pct"] == float(start_pct)
+    assert len(body["days"]) == 7
 
 
 def test_trigger_pct_defaults_to_50_and_the_crops_value_is_returned(client, services):
@@ -283,9 +288,19 @@ def test_bad_trigger_pct_is_422_and_calls_nobody(client, services, trigger_pct):
     assert services.requests == []
 
 
-@pytest.mark.parametrize("trigger_pct", ["1", "99", "20.5"])
-def test_trigger_pct_edges_are_accepted(client, services, trigger_pct):
-    assert client.get(PLAN_URL, params={"trigger_pct": trigger_pct}).status_code == 200
+@pytest.mark.parametrize(
+    "trigger_pct, trigger_mm",
+    [("1", 1.23), ("99", 121.28), ("20.5", 25.11)],  # 122.5 x 1 % = 1.225, x 99 % = 121.275, x 20.5 % = 25.1125
+)
+def test_trigger_pct_edges_are_accepted(client, services, trigger_pct, trigger_mm):
+    """The edges give a full plan whose trigger level is that percent of the bucket (TAW 122.5),
+    rounded half up."""
+    response = client.get(PLAN_URL, params={"trigger_pct": trigger_pct})
+    assert response.status_code == 200
+    body = response.json()
+    assert body["trigger_pct"] == float(trigger_pct)
+    assert len(body["days"]) == 7
+    assert body["days"][0]["trigger_mm"] == trigger_mm
 
 
 def test_unknown_query_parameter_is_422(client, services):

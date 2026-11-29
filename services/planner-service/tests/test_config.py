@@ -28,6 +28,7 @@ def import_config_in(folder: Path, settings: dict) -> subprocess.CompletedProces
 def test_all_settings_present_starts(tmp_path):
     result = import_config_in(tmp_path, TEST_SETTINGS)
     assert result.returncode == 0, result.stderr
+    assert result.stderr == ""  # started quietly, no warning or message
 
 
 def test_missing_setting_stops_with_clear_message(tmp_path):
@@ -53,6 +54,7 @@ def test_settings_from_env_file(tmp_path):
     (tmp_path / ".env").write_text("".join(f"{k}={v}\n" for k, v in TEST_SETTINGS.items()))
     result = import_config_in(tmp_path, {})
     assert result.returncode == 0, result.stderr
+    assert result.stderr == ""  # started quietly, no warning or message
 
 
 def test_load_settings_exits_in_process_when_a_setting_is_missing(tmp_path, monkeypatch, capsys):

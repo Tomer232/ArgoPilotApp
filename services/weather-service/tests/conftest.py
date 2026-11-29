@@ -17,8 +17,9 @@ from main import app  # noqa: E402
 
 @pytest.fixture(autouse=True)
 def empty_cache():
-    """Every test starts with an empty forecast cache, like a fresh process."""
+    """Every test starts with an empty forecast cache and no cell locks, like a fresh process."""
     forecast.CACHE.clear()
+    forecast.CELL_LOCKS.clear()
 
 
 @pytest.fixture

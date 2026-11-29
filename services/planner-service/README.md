@@ -158,10 +158,12 @@ sequenceDiagram
 ## Test it
 
 ```bash
-uv run pytest          # 130 passed, about 1 s
+uv run pytest          # 147 passed, about 1 s
 ```
 
 `uv run pytest --cov` checks 100% line and branch coverage.
+
+`uv run pytest -n auto --cov` runs the tests in parallel, one process per CPU (`pytest-xdist`). `pytest-randomly` shuffles the order on every run and prints the seed (`Using --randomly-seed=...`); `--randomly-seed=<seed>` repeats that order. Every test gets its own fake registry and weather (the `services` fixture) and no test uses a port or another test's state, so they pass in any order and in parallel.
 
 `uv audit --locked --preview-features audit-command` checks `uv.lock` for known vulnerabilities (O149).
 
