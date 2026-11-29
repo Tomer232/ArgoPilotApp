@@ -95,6 +95,7 @@ SEED_ROWS: dict[str, list[dict]] = {
             "lon": 34.61,
         },
     ],
+    "plot_photos": [],  # created empty: photos are uploaded through the API
 }
 
 
@@ -103,14 +104,15 @@ class TablesExistError(Exception):
 
 
 def seed_database(engine: Engine) -> None:
-    """Create the five tables and insert SEED_ROWS, in one transaction."""
+    """Create the six tables and insert SEED_ROWS, in one transaction."""
     with engine.begin() as conn:
         existing = set(inspect(conn).get_table_names())
         if existing & {table.name for table in ALL_TABLES}:
             raise TablesExistError
         metadata.create_all(conn)
         for table in ALL_TABLES:
-            conn.execute(table.insert(), SEED_ROWS[table.name])
+            if SEED_ROWS[table.name]:  # an empty list would insert one blank row
+                conn.execute(table.insert(), SEED_ROWS[table.name])
 
 
 def main() -> None:

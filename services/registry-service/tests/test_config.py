@@ -78,6 +78,25 @@ def test_load_settings_exits_in_process_when_database_url_is_missing(tmp_path, m
     assert "Missing required setting DATABASE_URL" in capsys.readouterr().err
 
 
+def test_s3_settings_are_optional(tmp_path, monkeypatch):
+    """Without AWS_S3_BUCKET and AWS_REGION the settings still load; both are None."""
+    import config
+
+    monkeypatch.delenv("AWS_S3_BUCKET")
+    monkeypatch.delenv("AWS_REGION")
+    monkeypatch.setitem(config.Settings.model_config, "env_file", tmp_path / ".env")
+    loaded = config.load_settings()
+    assert loaded.aws_s3_bucket is None
+    assert loaded.aws_region is None
+
+
+def test_service_starts_without_s3_settings(tmp_path):
+    """No AWS_* variables and no .env with them: config imports fine."""
+    env = {k: v for k, v in clean_env().items() if not k.startswith("AWS_")}
+    result = import_config_in(tmp_path, {**env, "DATABASE_URL": "sqlite:///x.db"})
+    assert result.returncode == 0, result.stderr
+
+
 def test_load_settings_reads_the_environment(tmp_path, monkeypatch):
     """With the variable set, load_settings returns it (the environment wins over .env)."""
     import config

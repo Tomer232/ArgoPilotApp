@@ -82,5 +82,15 @@ plots = Table(
     UniqueConstraint("farm_id", "name"),
 )
 
+# One photo per plot. The bytes live in S3 under `key`; deleting the plot deletes this row.
+plot_photos = Table(
+    "plot_photos",
+    metadata,
+    seq_column(),
+    Column("plot_id", String, ForeignKey("plots.id", ondelete="CASCADE"), unique=True, nullable=False),
+    Column("key", String, nullable=False),
+    Column("content_type", String, nullable=False),
+)
+
 # Insert order: a table comes after the tables it references.
-ALL_TABLES = [crops, soils, emitters, farms, plots]
+ALL_TABLES = [crops, soils, emitters, farms, plots, plot_photos]

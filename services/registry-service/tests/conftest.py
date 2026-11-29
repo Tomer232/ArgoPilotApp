@@ -9,9 +9,14 @@ from pathlib import Path
 # is never opened (mode=rw never creates it); each test points the app at its copy.
 # Always overwritten, never taken from the shell, so a production URL there is never used.
 os.environ["DATABASE_URL"] = "sqlite:///unused-by-tests.db"
+# The photo settings (optional) for test_photo.py: a fake bucket in moto, so a real one
+# in the shell is never used.
+os.environ["AWS_S3_BUCKET"] = "test-photos"
+os.environ["AWS_REGION"] = "us-east-1"
 
-import pytest  # noqa: E402  (must come after DATABASE_URL is set)
+import pytest  # noqa: E402  (must come after the settings are set)
 from fastapi.testclient import TestClient
+from moto import mock_aws
 from sqlalchemy import make_url
 
 from helpers import ON_POSTGRES, use_database
@@ -29,6 +34,30 @@ def pytest_configure(config):
     """
     if ON_POSTGRES and not (make_url(os.environ["TEST_DATABASE_URL"]).database or "").endswith("_test"):
         raise pytest.UsageError("TEST_DATABASE_URL must name a database ending in _test (it is wiped).")
+
+
+@pytest.fixture(scope="session", autouse=True)
+def no_real_aws():
+    """For the whole run: fake AWS credentials only, so no test can reach the real bucket.
+
+    The credential and config files point at /dev/null and AWS_PROFILE is removed, so
+    even a laptop with ~/.aws/credentials gives boto3 nothing real to sign with.
+    """
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("AWS_ACCESS_KEY_ID", "testing")
+        patch.setenv("AWS_SECRET_ACCESS_KEY", "testing")
+        patch.delenv("AWS_SESSION_TOKEN", raising=False)
+        patch.setenv("AWS_SHARED_CREDENTIALS_FILE", "/dev/null")
+        patch.setenv("AWS_CONFIG_FILE", "/dev/null")
+        patch.delenv("AWS_PROFILE", raising=False)
+        yield
+
+
+@pytest.fixture(autouse=True)
+def fake_aws(no_real_aws):
+    """Every test runs inside moto: AWS calls go to an in-memory fake, fresh for each test."""
+    with mock_aws():
+        yield
 
 
 @pytest.fixture(scope="session")

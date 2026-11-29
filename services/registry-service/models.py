@@ -212,3 +212,12 @@ class PlotUpdate(RequestModel):
     emitter_id: CatalogueRef | None = None
     lat: Latitude | None = None
     lon: Longitude | None = None
+
+
+# --- Plot photos -----------------------------------------------------------
+
+
+class PlotPhoto(BaseModel):
+    plot_id: str
+    key: str
+    content_type: str
