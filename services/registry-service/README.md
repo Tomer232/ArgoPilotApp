@@ -67,12 +67,14 @@ curl -s -F "file=@north.jpg;type=image/jpeg" http://127.0.0.1:8000/v1/plots/c8f3
 ## Test it
 
 ```bash
-uv run pytest          # SQLite: 533 passed, 2 skipped (PostgreSQL-only tests), about 20 s
+uv run pytest          # SQLite: 534 passed, 2 skipped (PostgreSQL-only tests), about 20 s
 ```
 
 `uv run pytest --cov` checks 100% line and branch coverage.
 
 `uv run pytest -n auto --cov` runs the tests in parallel, one process per CPU (`pytest-xdist`). `pytest-randomly` shuffles the order on every run and prints the seed (`Using --randomly-seed=...`); `--randomly-seed=<seed>` repeats that order. Each worker process seeds its own SQLite file once (the session `seeded_db` fixture, in that worker's temp folder) and every test copies it, and each worker has its own fake AWS credentials and moto bucket, so tests pass in any order and in parallel.
+
+Every route must be called by at least one test: `tests/route_check.py` (the same file in each Python service) records the (method, route) of every request a test sends through the `TestClient`, merges the records from all xdist workers, prints a table (method, path, number of tests) and fails the run naming each route no test called. With `GITHUB_STEP_SUMMARY` set it adds the table to the job summary. It checks only whole-suite runs (no file or test named), so `uv run pytest tests/test_x.py` still works; `-k` and `--deselect` are checked.
 
 `uv audit --locked --preview-features audit-command` checks `uv.lock` for known vulnerabilities (O149).
 

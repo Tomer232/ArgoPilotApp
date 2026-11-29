@@ -21,6 +21,7 @@ from sqlalchemy import make_url
 
 from helpers import ON_POSTGRES, use_database
 from main import app
+from route_check import install
 from seed import seed_database
 from tables import metadata
 
@@ -28,9 +29,10 @@ SERVICE_DIR = Path(__file__).parent.parent
 
 
 def pytest_configure(config):
-    """Before any test: refuse a TEST_DATABASE_URL whose database name doesn't end in _test.
+    """Before any test: refuse a TEST_DATABASE_URL whose database name doesn't end in _test, or with -n.
 
-    Every test wipes that database, so it must never be the real "registry".
+    Every test wipes that database, so it must never be the real "registry", and two
+    workers would wipe each other's data. Then start the route check (route_check.py).
     """
     if ON_POSTGRES and not (make_url(os.environ["TEST_DATABASE_URL"]).database or "").endswith("_test"):
         raise pytest.UsageError("TEST_DATABASE_URL must name a database ending in _test (it is wiped).")
@@ -38,6 +40,7 @@ def pytest_configure(config):
         raise pytest.UsageError(
             "TEST_DATABASE_URL runs every test on one shared database, so it must run serially: drop -n."
         )
+    install(app, config)
 
 
 @pytest.fixture(scope="session", autouse=True)

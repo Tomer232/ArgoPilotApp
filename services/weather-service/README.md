@@ -124,6 +124,8 @@ uv run pytest          # 83 passed, about 1 s
 
 `uv run pytest -n auto --cov` runs the tests in parallel, one process per CPU (`pytest-xdist`). `pytest-randomly` shuffles the order on every run and prints the seed (`Using --randomly-seed=...`); `--randomly-seed=<seed>` repeats that order. Every test starts with an empty forecast cache (the autouse `empty_cache` fixture in `tests/conftest.py`) and no test uses a port or another test's state, so they pass in any order and in parallel.
 
+Every route must be called by at least one test: `tests/route_check.py` (the same file in each Python service) records the (method, route) of every request a test sends through the `TestClient`, merges the records from all xdist workers, prints a table (method, path, number of tests) and fails the run naming each route no test called. With `GITHUB_STEP_SUMMARY` set it adds the table to the job summary. It checks only whole-suite runs (no file or test named), so `uv run pytest tests/test_x.py` still works; `-k` and `--deselect` are checked.
+
 `uv audit --locked --preview-features audit-command` checks `uv.lock` for known vulnerabilities (O149).
 
 Tests need no `.env` and never call the real provider. `tests/test_provider.py` replaces the network with a fake Open-Meteo (`httpx.MockTransport`) and checks every kind of bad answer. `tests/test_forecast.py` replaces the clock and the provider call, to check fresh, stale, 24 hours, 503, grid cells and ten requests at once.
