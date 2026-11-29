@@ -31,6 +31,20 @@ test("high fixture passes", async () => {
   assert.equal(await run(join(fixtures, "npm-high.json"), noLookup), 0);
 });
 
+test("npm audit's own error report fails (QA-3)", async () => {
+  // What `npm audit --json` writes when it cannot reach the registry: no findings, but no audit either.
+  const path = join(mkdtempSync(join(tmpdir(), "npm-gate-")), "report.json");
+  writeFileSync(path, JSON.stringify({ error: { code: "ECONNREFUSED", summary: "request to registry failed" } }));
+  assert.equal(await run(path, noLookup), 1);
+  assert.throws(() => loadFindings(path), /not an npm audit report: request to registry failed/);
+});
+
+test("a report without auditReportVersion 2 fails", async () => {
+  const path = join(mkdtempSync(join(tmpdir(), "npm-gate-")), "report.json");
+  writeFileSync(path, JSON.stringify({ vulnerabilities: {} }));
+  assert.equal(await run(path, noLookup), 1);
+});
+
 test("clean report passes", async () => {
   const path = join(mkdtempSync(join(tmpdir(), "npm-gate-")), "report.json");
   writeFileSync(path, JSON.stringify({ auditReportVersion: 2, vulnerabilities: {} }));
@@ -73,7 +87,7 @@ test("a high finding scored 8.9 passes", async () => {
 });
 
 test("a string in `via` only points at another package and is not a finding", () => {
-  const report = { vulnerabilities: { a: { via: ["b"] }, b: { via: [{ name: "b", severity: "low" }] } } };
+  const report = { auditReportVersion: 2, vulnerabilities: { a: { via: ["b"] }, b: { via: [{ name: "b", severity: "low" }] } } };
   const path = join(mkdtempSync(join(tmpdir(), "npm-gate-")), "report.json");
   writeFileSync(path, JSON.stringify(report));
   assert.deepEqual(loadFindings(path), [{ name: "b", severity: "low" }]);

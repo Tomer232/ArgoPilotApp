@@ -14,9 +14,16 @@ const GITHUB_ADVISORY_URL = "https://api.github.com/advisories/";
 const OSV_URL = "https://api.osv.dev/v1/vulns/";
 const CRITICAL_SCORE = 9.0;
 
-/** Read the report and return its advisories, one per (advisory, package). */
+/**
+ * Read the report and return its advisories, one per (advisory, package).
+ * Throws if the file is not a real audit report (npm audit itself failed, e.g. no network):
+ * then it has an `error` and no `auditReportVersion`, and "0 findings" would be a lie.
+ */
 export function loadFindings(path) {
   const report = JSON.parse(readFileSync(path, "utf8"));
+  if (report.error || report.auditReportVersion !== 2) {
+    throw new Error(`not an npm audit report: ${report.error?.summary ?? "no auditReportVersion 2"}`);
+  }
   const findings = [];
   for (const pkg of Object.values(report.vulnerabilities ?? {})) {
     for (const via of pkg.via) {
@@ -89,7 +96,13 @@ export async function checkFinding(finding, lookup = lookUp) {
 
 /** Check every finding in the report, print a verdict and return the exit code. */
 export async function run(path, lookup = lookUp) {
-  const findings = loadFindings(path);
+  let findings;
+  try {
+    findings = loadFindings(path);
+  } catch (error) {
+    console.log(`FAIL: ${error.message}`); // fail closed: no report means no proof
+    return 1;
+  }
   console.log(`npm audit: ${findings.length} finding(s)`);
   let criticalCount = 0;
   for (const finding of findings) {
