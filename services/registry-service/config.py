@@ -16,6 +16,12 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=SERVICE_DIR / ".env")
 
     database_url: str
+    # The plot photo bucket and its region. No access key here: boto3 finds the
+    # credentials itself (~/.aws/credentials on a laptop, the IAM role on EC2).
+    # Optional: without a bucket the photo routes answer 503, everything else works.
+    # No region: boto3 uses its own default (AWS_DEFAULT_REGION, ~/.aws/config).
+    aws_s3_bucket: str | None = None
+    aws_region: str | None = None
 
 
 def load_settings() -> Settings:

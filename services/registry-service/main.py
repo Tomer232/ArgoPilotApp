@@ -6,6 +6,7 @@ from sqlalchemy import text
 
 import catalogues
 import farms
+import photos
 import plots
 from db import connect
 from errors import ValidationFailedError, register_error_handlers
@@ -37,6 +38,7 @@ register_error_handlers(app)
 app.include_router(catalogues.router)
 app.include_router(farms.router)
 app.include_router(plots.router)
+app.include_router(photos.router)
 
 
 @app.get("/health")

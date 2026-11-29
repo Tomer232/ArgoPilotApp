@@ -25,7 +25,8 @@ The owner decides; the agent builds and supplies the information needed to decid
 - `services/frontend/`: the grower's web page (port 3000): plot list and plot page with today's answer, the 7-day plan and a timeline. Next.js 16 + Tailwind 4 + shadcn/ui, styled like the P1 dashboard. Only the Next.js server calls the services (`src/lib/http.ts`, `no-store`); the grower's choices live in the address. `src/proxy.ts` turns an unknown plot into a real 404. Settings in `.env.local`. Its `AGENTS.md` says to read the Next docs in `node_modules/next/dist/docs/` before writing code. See its README.
 - `services/registry-service/`: FastAPI + SQLAlchemy Core (no ORM classes), PostgreSQL in production and SQLite for local work and tests, Python 3.12, managed with `uv`.
 - `deploy/`: the AWS EC2 deployment (Y29-Y31): one systemd unit per service (`systemd/agropilot-*.service`, run as the `agropilot` account from `/opt/agropilot/app`), `setup.sh` (idempotent server setup) and `update.sh <sha>` (deploy one commit), run by the `deploy` workflow on every merge to `main` (O150, O151), and a README with the setup and how to operate it.
-- `.github/workflows/`: CI, one workflow per service, runs on every PR into `main`.
+- `.github/workflows/`: CI, one workflow per service, runs on every PR into `main`: tests in parallel (`-n auto`, random order) at 100% coverage with the route check, a dependency audit that fails only on critical, and `frontend-ui` (Playwright). `deploy.yaml` deploys every merge to `main`.
+- `ci/audit/`: the audit gates for `uv audit` and `npm audit` JSON reports, with critical and high fixtures and their own tests.
 - `experiments/ollama-agent/agent.py`: a standalone uv script (inline dependencies), unrelated to the service.
 - `DECISIONS.md`: every design decision, grouped as **Yours** (Y#), **Ours** (O#) and **Agent's** (A#). New decisions get the next number in the right group; superseded ones are marked, not deleted.
 - `.claude/skills/`: skills. Third-party ones (e.g. `skill-creator`) are installed with `npx skills add` and pinned in `skills-lock.json`. Don't edit them; update by reinstalling. Our own skills live here too.
@@ -42,7 +43,7 @@ cp .env.example .env                      # once; sets DATABASE_URL (the agent n
 bash seed_registry.sh                     # (re)create the SQLite registry.db with demo data
 uv run python seed.py                     # create tables + demo rows on DATABASE_URL (refuses if any table exists)
 uv run uvicorn main:app --port 8000       # API at /v1/..., /health, demo UI at /ui
-uv run pytest                             # full suite on SQLite (~10 s)
+uv run pytest -n auto                     # full suite on SQLite, in parallel and random order; fails if a route has no test
 uv run pytest tests/test_plots.py::test_name   # a single test
 uv run pytest -k "planting_date"          # tests matching a keyword
 TEST_DATABASE_URL='postgresql+psycopg://registry:<password>@localhost:5432/registry_test?connect_timeout=3&options=-c%20statement_timeout%3D5000' uv run pytest
@@ -58,11 +59,12 @@ npm run dev                               # http://localhost:3000
 npm run build                             # production build, also type-checks
 npm run lint                              # ESLint, the frontend's only linter
 npm test                                  # Vitest, for src/lib
+npm run test:ui                           # Playwright: the grower's path in Chromium, against its own stack on ports 3900 and 8900-8903
 ```
 
 `bash .claude/skills/run-stack/scripts/stack.sh start` (from the repo root) starts all four services in order.
 
-`bash .claude/skills/test/scripts/run-all.sh` (from the repo root) runs every test suite, lint and the frontend build, one PASS/FAIL line each. The `deploy` skill uses it before putting `main` on EC2; the `qa-live` skill tests the deployed system. Both touch only our instance `i-02119bbbf95e78e0c`, by id: the AWS account is shared with classmates.
+`bash .claude/skills/test/scripts/run-all.sh` (from the repo root) runs every test suite, lint and the frontend build, one PASS/FAIL line each. The `deploy` skill uses it before putting `main` on EC2; the `qa-live` skill tests the deployed system. Both touch only our instance `i-0827dc4fd2b9baf72`, by id: the AWS account is shared with classmates.
 
 The Python services have no linter or formatter configured. `DATABASE_URL` (environment or `.env`) picks the database: `sqlite:///registry.db` or `postgresql+psycopg://...`. Production is the PostgreSQL database `registry`; tests on PostgreSQL use `registry_test`. Never point `TEST_DATABASE_URL` at `registry`.
 
@@ -72,6 +74,7 @@ The Python services have no linter or formatter configured. `DATABASE_URL` (envi
 - `config.py`: pydantic-settings `Settings` with the one required `database_url`, read from the environment or `.env`. Missing: a one-line message and exit 1 at import.
 - `tables.py`: the schema, as SQLAlchemy Core `Table` objects. Every table has a hidden integer `seq` primary key (list order: `ORDER BY seq`; never returned) and `id` as `UNIQUE NOT NULL` text.
 - `seed.py`: the 15 demo rows. `seed_database(engine)` creates the tables and inserts the rows in one transaction, and refuses if any table exists. `seed_registry.sh` deletes a SQLite file and runs it.
+- `photos.py`: `POST`/`GET /v1/plots/{id}/photo`, the bytes in S3 (`AWS_S3_BUCKET`, optional: no bucket means 503 on these two routes only), the key and type in the `plot_photos` table. The boto3 client is made inside the request; no credentials in code.
 - `catalogues.py`, `farms.py`, `plots.py`: one file per area; each route builds its own Core query (`select`, `insert`, `update`, `delete`) with small helpers (`find_farm`, `find_plot`, `check_references`). No repository layer. `check_references` locks the farm row (`FOR SHARE`) so a concurrent farm delete can't slip in before a plot write.
 - `models.py`: Pydantic request/response models and input helpers. Request models inherit `RequestModel` (strict types, `extra="forbid"`, no inf/NaN). Response models list exactly the spec's fields, which is how "return only listed fields" is enforced.
 - `db.py`: one engine built from `DATABASE_URL` by `make_engine`. On SQLite: a new connection per request (`NullPool`), opened with `mode=rw` (never creates a missing DB) and `PRAGMA foreign_keys = ON`. On PostgreSQL: a connection pool with `pool_pre_ping`. `with connect() as conn:` is one transaction, committed on success. `sqlalchemy.exc.IntegrityError` passes through so routes can map it to 409/422; every other database error becomes a 503.
@@ -89,6 +92,7 @@ Conventions that span files:
 - `tests/conftest.py` runs the real `seed_registry.sh` once per session into a temp dir, then gives each test a private copy (`use_database` in `helpers.py` points `db.engine` at it). With `TEST_DATABASE_URL` set, each test instead drops and re-seeds that PostgreSQL database. Use the `client` fixture; tests never touch `registry.db` and need no `.env`.
 - `@sqlite_only` / `@postgres_only` (in `helpers.py`) mark tests that only make sense on one database.
 - `tests/helpers.py` has seed ids, `plot_body(**changes)` for a valid plot body, and `assert_problem(response, status, code)` for checking error responses.
+- `tests/route_check.py` fails the whole-suite run if any route has no test (Y39). `tests/test_photo.py` runs against moto's fake S3; a session guard in `conftest.py` blanks the AWS credential files, so no test can reach real AWS.
 - `tests/test_matrix.py` is the break-the-API matrix (bad values, protocol abuse, broken/locked/corrupt databases, concurrency).
 - `tests/test_ui.py` asserts on strings inside `ui/index.html`, so UI markup changes can break it.
 

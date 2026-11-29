@@ -21,6 +21,18 @@ PLOT_FIELDS = {
     "row_spacing_m", "emitter_spacing_m", "emitter_id", "lat", "lon",
 }
 
+
+
+def assert_created(client, response, body: dict) -> dict:
+    """A 201 whose plot is the sent body plus a new id, and is stored that way. Returns the plot."""
+    assert response.status_code == 201
+    plot = response.json()
+    assert set(plot) == PLOT_FIELDS
+    assert {key: plot[key] for key in body} == {**body, "name": body["name"].strip()}
+    assert client.get(f"/v1/plots/{plot['id']}").json() == plot
+    return plot
+
+
 # --- Read -----------------------------------------------------------------
 
 
@@ -113,7 +125,7 @@ def test_create_plot_planting_date_in_future_is_422(client):
 
 def test_create_plot_planting_date_today_is_ok(client):
     body = plot_body(planting_date=today_in_earliest_timezone().isoformat())
-    assert client.post("/v1/plots", json=body).status_code == 201
+    assert_created(client, client.post("/v1/plots", json=body), body)
 
 
 # --- "Today" follows the client's Time-Zone header --------------------------
@@ -126,7 +138,7 @@ def today_in(zone: str) -> datetime.date:
 def test_today_in_client_time_zone_is_ok(client):
     body = plot_body(planting_date=today_in("Asia/Jerusalem").isoformat())
     response = client.post("/v1/plots", json=body, headers={"Time-Zone": "Asia/Jerusalem"})
-    assert response.status_code == 201
+    assert_created(client, response, body)
 
 
 def test_tomorrow_in_client_time_zone_is_422(client):
@@ -144,7 +156,7 @@ def test_same_date_depends_on_client_time_zone(client):
     behind = client.post("/v1/plots", json=body, headers={"Time-Zone": "Pacific/Honolulu"})
     assert_problem(behind, 422, "VALIDATION")
     ahead = client.post("/v1/plots", json=body, headers={"Time-Zone": "Pacific/Kiritimati"})
-    assert ahead.status_code == 201
+    assert_created(client, ahead, body)
 
 
 @pytest.mark.parametrize("zone", ["Mars/Base", "", "asia/jerusalem", "../../etc/passwd", "America"])
@@ -162,11 +174,13 @@ def test_patch_planting_date_uses_client_time_zone(client):
         headers={"Time-Zone": "Asia/Jerusalem"},
     )
     assert_problem(response, 422, "VALIDATION")
+    assert client.get(f"/v1/plots/{NORTH_BLOCK}").json()["planting_date"] == "2026-03-01"  # unchanged
 
 
 @pytest.mark.parametrize("lat, lon", [(90, -180), (-90, 180)])
 def test_create_plot_lat_lon_edges_are_ok(client, lat, lon):
-    assert client.post("/v1/plots", json=plot_body(lat=lat, lon=lon)).status_code == 201
+    body = plot_body(lat=lat, lon=lon)
+    assert_created(client, client.post("/v1/plots", json=body), body)
 
 
 @pytest.mark.parametrize("field", sorted(PLOT_FIELDS - {"id"}))
@@ -215,12 +229,13 @@ def test_duplicate_name_after_trimming_is_409(client):
 
 
 def test_same_name_on_other_farm_is_ok(client):
-    response = client.post("/v1/plots", json=plot_body(farm_id=EAST_FARM, name="North block"))
-    assert response.status_code == 201
+    body = plot_body(farm_id=EAST_FARM, name="North block")
+    assert_created(client, client.post("/v1/plots", json=body), body)
 
 
 def test_name_differing_only_in_case_is_ok(client):
-    assert client.post("/v1/plots", json=plot_body(name="north block")).status_code == 201
+    body = plot_body(name="north block")
+    assert_created(client, client.post("/v1/plots", json=body), body)
 
 
 # --- Update ---------------------------------------------------------------

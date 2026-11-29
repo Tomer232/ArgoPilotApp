@@ -36,6 +36,15 @@ def test_seed_rows_match_original_script(tmp_path):
     assert sum(len(rows) for rows in new.values()) == 15
 
 
+def test_seed_creates_plot_photos_empty(tmp_path):
+    """The photo table exists after a seed, with no rows: photos come only through the API."""
+    engine = make_engine(f"sqlite:///{tmp_path / 'x.db'}", creating=True)
+    seed.seed_database(engine)
+    assert "plot_photos" in inspect(engine).get_table_names()
+    with engine.connect() as conn:
+        assert conn.execute(text("SELECT count(*) FROM plot_photos")).scalar() == 0
+
+
 def test_seed_refuses_when_tables_exist(tmp_path):
     """A second seed stops and leaves the first one's rows alone."""
     engine = make_engine(f"sqlite:///{tmp_path / 'x.db'}", creating=True)
@@ -47,7 +56,7 @@ def test_seed_refuses_when_tables_exist(tmp_path):
 
 
 def test_seed_refuses_when_some_tables_exist(tmp_path):
-    """Even one of the five tables existing is enough to refuse, and nothing is added."""
+    """Even one of the tables existing is enough to refuse, and nothing is added."""
     engine = make_engine(f"sqlite:///{tmp_path / 'x.db'}", creating=True)
     with engine.begin() as conn:
         conn.execute(text("CREATE TABLE farms (id TEXT)"))

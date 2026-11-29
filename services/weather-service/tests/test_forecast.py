@@ -195,9 +195,11 @@ def test_provider_back_up_gives_a_fresh_answer_again(client, scene):
 def test_a_failed_call_is_not_cached(client, scene):
     """Nothing cached after a failure: the next request asks the provider again."""
     scene.provider_up = False
-    client.get(URL)
+    assert_problem(client.get(URL), 503, "UNAVAILABLE")
     scene.provider_up = True
-    assert client.get(URL).status_code == 200
+    body = client.get(URL).json()
+    assert body["stale"] is False
+    assert body["fetched_at"] == "2026-11-16T06:00:00Z"
     assert len(scene.calls) == 2
 
 
@@ -215,12 +217,18 @@ def test_simultaneous_misses_for_one_cell_make_one_call(client, scene, monkeypat
     start = threading.Barrier(10)
 
     def one(_):
+        """Wait for the others, then ask for the forecast; gives (status, body)."""
         start.wait()
-        return client.get(URL).status_code
+        response = client.get(URL)
+        return response.status_code, response.json()
 
     with ThreadPoolExecutor(max_workers=10) as pool:
-        statuses = list(pool.map(one, range(10)))
-    assert statuses == [200] * 10
+        answers = list(pool.map(one, range(10)))
+    first_status, first_body = answers[0]
+    assert first_status == 200
+    assert first_body["fetched_at"] == "2026-11-16T06:00:00Z"
+    assert len(first_body["days"]) == 7
+    assert answers == [(200, first_body)] * 10  # all ten got the same one forecast
     assert len(scene.calls) == 1
 
 
@@ -252,9 +260,14 @@ def test_bad_query_is_422(client, scene, case, query):
     assert scene.calls == []  # a bad request never reaches the provider
 
 
-@pytest.mark.parametrize("query", ["lat=90&lon=180&days=1", "lat=-90&lon=-180&days=7"])
-def test_edges_are_allowed(client, scene, query):
-    assert client.get(f"/v1/forecast?{query}").status_code == 200
+@pytest.mark.parametrize("lat, lon, days", [(90, 180, 1), (-90, -180, 7)])
+def test_edges_are_allowed(client, scene, lat, lon, days):
+    """The extreme points are valid: the answer echoes the point and has the days asked for."""
+    response = client.get(f"/v1/forecast?lat={lat}&lon={lon}&days={days}")
+    assert response.status_code == 200
+    body = response.json()
+    assert (body["lat"], body["lon"]) == (lat, lon)
+    assert len(body["days"]) == days
 
 
 def test_real_clock_is_utc_and_current():

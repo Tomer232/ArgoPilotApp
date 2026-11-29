@@ -132,3 +132,38 @@ Each entry: what it is, why we made it, where it lives, and how to run it.
 - **Why:** the owner decides every step before it is built; builder agents work from these files and the owner approves each step.
 - **Where:** `docs/superpowers/plans/2026-11-25-up-to-p3.md`, `docs/superpowers/plans/2026-11-25-s8b-cd.md`.
 - **Run:** nothing to run; read them.
+
+## Plot photo panel in the frontend (P3)
+
+- **What:** a Photo panel on the plot page: upload a JPEG, PNG or WebP photo (up to 5 MB, checked in the browser first), see it, replace it; clear messages for every error, and the plan still renders when S3 is down.
+- **Why:** the owner asked for upload from the UI (O159); the S3 tutorial built only the API.
+- **Where:** `services/frontend/src/components/plot-photo.tsx`, `photo-card.tsx`, `src/app/plots/[id]/actions.ts`, `src/app/plots/[id]/photo/route.ts`, `src/lib/photo.ts`.
+- **Run:** open a plot page; `npm test` covers `src/lib/photo.ts`.
+
+## Route check: every endpoint has a test (P3)
+
+- **What:** each Python service's test run fails if any route and method of its app was never called by a test, and prints a table of routes with how many tests call each (also in the GitHub job summary).
+- **Why:** the owner's bar of 100% endpoint coverage (Y39); line coverage can be 100% while a route has no test. It found `/redoc` and `/docs/oauth2-redirect` untested.
+- **Where:** `services/*/tests/route_check.py`, wired in each `tests/conftest.py`.
+- **Run:** `uv run pytest` in a service (the whole suite).
+
+## Random test order (P3)
+
+- **What:** `pytest-randomly` shuffles the test order on every run and prints the seed.
+- **Why:** proves "tests pass in any order" on every CI run (A78) instead of claiming it.
+- **Where:** dev dependency in `services/*/pyproject.toml`.
+- **Run:** `uv run pytest -n auto`; repeat an order with `--randomly-seed=<seed>`.
+
+## P3 design and plan (course)
+
+- **What:** the P3 design (every owner choice and the reason) and the step list the builder agents worked from.
+- **Why:** the owner decides every step before it is built (AGENTS.md "How we work").
+- **Where:** `docs/superpowers/specs/2026-11-29-p3-design.md`, `docs/superpowers/plans/2026-11-29-p3.md`.
+- **Run:** nothing to run; read them.
+
+## Small P3 additions (found by the requirements check)
+
+- **What:** the registry's `GET /v1/plots/{id}/photo` answers with `Cache-Control: no-store`; the deploy also waits for `/v1/farms` (proves the database), not only `/health`; the Playwright test also checks the empty Photo panel; the audit gates have their own unit tests, run in CI; the coverage table goes to the GitHub job summary (`--cov-report=markdown-append`).
+- **Why:** a replaced photo must not come from a cache; `/health` answers without the database; the panel is on the grower's path; a gate that is never tested could pass a critical finding; the coverage number is read on the run page, not in the log.
+- **Where:** `services/registry-service/photos.py`, `deploy/update.sh`, `services/frontend/tests/grower-path.spec.ts`, `ci/audit/test_uv_audit_gate.py`, `ci/audit/npm_audit_gate.test.mjs`, `.github/workflows/*-service.yaml`.
+- **Run:** part of CI and of every deploy.

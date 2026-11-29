@@ -17,8 +17,23 @@ def test_unknown_url_is_404(client):
 
 def test_docs_are_on(client):
     """The frontend's prompt reads the API at /docs (Y13)."""
-    assert client.get("/docs").status_code == 200
+    docs = client.get("/docs")
+    assert docs.status_code == 200
+    assert docs.headers["content-type"].startswith("text/html")
+    assert "swagger" in docs.text.lower()
     assert client.get("/openapi.json").json()["info"]["title"] == "AgroPilot registry-service"
+
+
+def test_redoc_and_swagger_redirect_pages_are_served(client):
+    """FastAPI's other two docs pages, on because /docs is (Y13): ReDoc and Swagger's OAuth2 redirect."""
+    redoc = client.get("/redoc")
+    assert redoc.status_code == 200
+    assert redoc.headers["content-type"].startswith("text/html")
+    assert '<redoc spec-url="/openapi.json">' in redoc.text
+    redirect = client.get("/docs/oauth2-redirect")
+    assert redirect.status_code == 200
+    assert redirect.headers["content-type"].startswith("text/html")
+    assert "oauth2" in redirect.text.lower()
 
 
 def test_wrong_method_is_405_without_code(client):

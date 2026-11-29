@@ -23,7 +23,9 @@ def test_get_farm(client):
 
 
 def test_get_farm_uppercase_id(client):
-    assert client.get(f"/v1/farms/{DEMO_FARM.upper()}").status_code == 200
+    response = client.get(f"/v1/farms/{DEMO_FARM.upper()}")
+    assert response.status_code == 200
+    assert response.json() == {"id": DEMO_FARM, "name": "Demo cooperative"}  # id back in lowercase
 
 
 @pytest.mark.parametrize("farm_id", [UNKNOWN_ID, "abc"])
@@ -44,7 +46,11 @@ def test_create_farm(client):
 
 
 def test_duplicate_farm_names_are_allowed(client):
-    assert client.post("/v1/farms", json={"name": "East farm"}).status_code == 201
+    response = client.post("/v1/farms", json={"name": "East farm"})
+    assert response.status_code == 201
+    assert response.json()["id"] != EAST_FARM  # a second farm, not the seed one
+    names = [farm["name"] for farm in client.get("/v1/farms").json()]
+    assert names.count("East farm") == 2
 
 
 @pytest.mark.parametrize(
@@ -105,13 +111,14 @@ def test_delete_empty_farm(client):
 
 def test_delete_farm_with_plots_is_409(client):
     assert_problem(client.delete(f"/v1/farms/{DEMO_FARM}"), 409, "CONFLICT")
-    assert client.get(f"/v1/farms/{DEMO_FARM}").status_code == 200  # still there
+    assert client.get(f"/v1/farms/{DEMO_FARM}").json() == {"id": DEMO_FARM, "name": "Demo cooperative"}  # still there
 
 
 def test_delete_farm_after_its_plots_are_gone(client):
     for plot in client.get(f"/v1/plots?farm_id={EAST_FARM}").json():
         assert client.delete(f"/v1/plots/{plot['id']}").status_code == 204
     assert client.delete(f"/v1/farms/{EAST_FARM}").status_code == 204
+    assert_problem(client.get(f"/v1/farms/{EAST_FARM}"), 404, "NOT_FOUND")
 
 
 def test_delete_unknown_farm_is_404(client):
@@ -130,4 +137,6 @@ def test_farm_name_rule(client, name):
 
 def test_farm_name_200_chars_ok(client):
     """Exactly 200 characters is still a valid name."""
-    assert client.post("/v1/farms", json={"name": "a" * 200}).status_code == 201
+    response = client.post("/v1/farms", json={"name": "a" * 200})
+    assert response.status_code == 201
+    assert client.get(f"/v1/farms/{response.json()['id']}").json()["name"] == "a" * 200

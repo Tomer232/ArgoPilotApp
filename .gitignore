@@ -29,3 +29,6 @@ htmlcov/
 .vscode/*
 !.vscode/launch.json
 .claude/skills/registry-api-workspace/
+
+# Agent worktrees (temporary copies of the repo)
+.claude/worktrees/

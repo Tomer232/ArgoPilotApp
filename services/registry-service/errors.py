@@ -89,6 +89,9 @@ def handle_api_error(request: Request, exc: ApiError) -> JSONResponse:
 
 def handle_http_error(request: Request, exc: HTTPException) -> JSONResponse:
     """FastAPI's own errors: unknown URL (404), wrong method (405), unreadable body (400)."""
+    if exc.status_code == 400 and is_photo_route(request):
+        # The multipart body could not be parsed (e.g. no boundary): the photo route's own message.
+        return problem_response(422, PHOTO_FIELD, "VALIDATION")
     if exc.status_code == 400:
         # FastAPI's 400 for a body it can't decode (invalid UTF-8, JSON nested too deep).
         # Same answer as any other bad body.
@@ -116,8 +119,23 @@ def allowed_methods(request: Request) -> str:
     return ", ".join(allowed)
 
 
+PHOTO_PATH = "/v1/plots/{plot_id}/photo"
+PHOTO_FIELD = "file: send the photo as the multipart field `file`"
+
+
+def is_photo_route(request: Request) -> bool:
+    """True if the request matched one of the photo routes (Starlette puts the route in the scope)."""
+    return getattr(request.scope.get("route"), "path", None) == PHOTO_PATH
+
+
 def handle_request_validation_error(request: Request, exc: RequestValidationError) -> JSONResponse:
-    """Bad request body or query: list every problem as 'field: message'."""
+    """Bad request body or query: list every problem as 'field: message'.
+
+    The photo upload's only body field is `file`, so any problem there (missing, text instead
+    of a file) gets one plain message instead of FastAPI's words (QA-7).
+    """
+    if is_photo_route(request):
+        return problem_response(422, PHOTO_FIELD, "VALIDATION")
     messages = []
     for error in exc.errors():
         # loc is e.g. ("body", "area_m2"): drop "body", unless the whole body is the problem.

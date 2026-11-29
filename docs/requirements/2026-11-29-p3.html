@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Requirements P3</title>
+<style>
+  :root {
+    --bg: #ffffff; --fg: #1c1f23; --muted: #5f6670; --line: #e3e6ea; --card: #f7f8fa;
+    --met: #1f7a3a; --met-bg: #e5f4e9; --partly: #8a5a00; --partly-bg: #fdf1d8;
+    --notmet: #b42318; --notmet-bg: #fde8e6; --canttell: #44546a; --canttell-bg: #e9edf2;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #15171a; --fg: #e8eaed; --muted: #9aa1ab; --line: #2c3036; --card: #1d2024;
+      --met: #7fd69a; --met-bg: #1d3325; --partly: #f0c36a; --partly-bg: #3a2f17;
+      --notmet: #f2958c; --notmet-bg: #3d1f1c; --canttell: #b3c0d1; --canttell-bg: #262c35;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.5 system-ui, sans-serif; }
+  main { max-width: 1000px; margin: 0 auto; padding: 24px 16px 48px; }
+  h1 { font-size: 1.5rem; margin: 0 0 4px; }
+  h2 { font-size: 1.1rem; margin: 32px 0 8px; }
+  h3 { font-size: 0.95rem; margin: 20px 0 6px; color: var(--muted); }
+  .meta { color: var(--muted); font-size: 0.85rem; }
+  .counts { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0; }
+  .count { padding: 8px 12px; border-radius: 8px; background: var(--card); border: 1px solid var(--line); }
+  .count b { font-size: 1.2rem; margin-right: 4px; }
+  ul.owner { padding-left: 20px; }
+  ul.owner li { margin: 4px 0; }
+  .table-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+  th, td { text-align: left; vertical-align: top; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+  th { color: var(--muted); font-weight: 600; font-size: 0.8rem; }
+  td.id { white-space: nowrap; font-weight: 600; }
+  code { font-size: 0.85em; background: var(--card); padding: 1px 4px; border-radius: 4px; overflow-wrap: anywhere; }
+  .pill { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 0.78rem; font-weight: 600; white-space: nowrap; }
+  .met { color: var(--met); background: var(--met-bg); }
+  .partly { color: var(--partly); background: var(--partly-bg); }
+  .notmet { color: var(--notmet); background: var(--notmet-bg); }
+  .canttell { color: var(--canttell); background: var(--canttell-bg); }
+  .recorded { color: var(--met); background: var(--met-bg); }
+  .unrecorded { color: var(--notmet); background: var(--notmet-bg); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Requirements check: P3 (CI/CD for the full stack)</h1>
+  <p class="meta">Branch p3 at 540734b &middot; 2026-11-29 &middot; task file <code>tasks/p3.md</code> in alonitac/OzVeruach26 (with <code>tutorials/aws_s3.md</code>, <code>github_actions_cd.md</code>, <code>github_actions_intro.md</code>)</p>
+  <p class="meta">Tests today (<code>-n auto --cov</code>): registry 534 passed, 2 skipped (PostgreSQL-only), 100% line+branch, 24/24 routes called &middot; weather 83 passed, 100% &middot; planner 148 passed, 100% &middot; frontend Vitest 226 passed &middot; lint clean. CI on draft PR #31: 9/9 checks green. <code>npm run build</code> and Playwright not run here (CI <code>frontend-test</code> and <code>frontend-ui</code> ran them green).</p>
+  <p class="meta">Working tree: only <code>TODO.md</code> untracked (keep it out of the commit). Requirement ids below (D, A, U, AU, B, S) are ours: P3 has no FR/NFR numbers. The task points back to no earlier requirement.</p>
+
+  <div class="counts">
+    <span class="count"><b>24</b><span class="pill met">Met</span></span>
+    <span class="count"><b>6</b><span class="pill partly">Partly</span></span>
+    <span class="count"><b>1</b><span class="pill notmet">Not met</span></span>
+    <span class="count"><b>0</b><span class="pill canttell">Can't tell</span></span>
+    <span class="count"><b>22</b> extras, <b>5</b><span class="pill unrecorded">unrecorded</span></span>
+  </div>
+
+  <h2>Needs the owner</h2>
+  <ul class="owner">
+    <li><span class="pill notmet">Not met</span> <b>D11</b> Broken deploy + re-run of the last green deploy, not done yet: planned after the merge (O162; a demo before it would roll back across the switch to Docker PostgreSQL). Decides it: S15 run links, <code>git rev-parse HEAD</code> and <code>/health</code> in <code>docs/pr/p3.md</code> and on the PR.</li>
+    <li><span class="pill partly">Partly</span> <b>D1</b> Clean machine: run 46253141858 brought a new empty instance up (docker.io, uv, Node, clone) but seeded <code>main</code>'s schema (no <code>plot_photos</code>, A75). The fix (cad52a4) was proven only on a wiped database on the already-set-up instance (46254403082), not on a new one; its health checks went green with the wrong schema too. Decides it: say so plainly in the PR, or one more run on a fresh instance.</li>
+    <li><span class="pill partly">Partly</span> <b>D6, D7</b> Re-run deploys its own sha and a crash turns the job red: the code does it, no run shows it yet. Settled by the same post-merge demo as D11.</li>
+    <li><span class="pill partly">Partly</span> <b>D12</b> Read North block's plan on <code>http://52.73.120.88:3000</code>: deploy logs show <code>:3000 -&gt; 200</code>; the read-out and screenshot are part of S15.</li>
+    <li><span class="pill partly">Partly</span> <b>B5</b> "What the moto tests prove / what can still break": only in the design spec 5.1. Decides it: write it in <code>docs/pr/p3.md</code> (S14).</li>
+    <li><span class="pill partly">Partly</span> <b>S1</b> PR #31 is still a draft with no body; <code>frontend-ui</code> is not yet a required check (8 of 9 required). Decides it: <code>/submit-task</code>, and add <code>frontend-ui</code> to <code>protect-main</code>.</li>
+    <li><span class="pill unrecorded">Unrecorded</span> 5 small extras (top of "Out of spec"): record each in DECISIONS.md or extras.md, or drop it.</li>
+  </ul>
+
+  <h2>Requirements</h2>
+  <h3>Deploy</h3>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Id</th><th>What it asks</th><th>Status</th><th>Evidence</th></tr></thead>
+      <tbody>
+        <tr><td class="id">D1</td><td>One run brings production up on a new empty instance; the same run works on one deployed 20 times</td><td><span class="pill partly">Partly</span></td><td><code>deploy/setup.sh</code> (check-then-act), runs 46253141858 (clean, schema bug), 46253382035 (second run, green), 46254403082 (fix, wiped DB only); A75, O155</td></tr>
+        <tr><td class="id">D2</td><td>PostgreSQL in Docker, official image, named volume</td><td><span class="pill met">Met</span></td><td><code>setup.sh</code> <code>start_postgres</code>: <code>postgres:17.12</code>, volume <code>agropilot-pgdata</code>, 127.0.0.1:5432; A73, A74</td></tr>
+        <tr><td class="id">D3</td><td>Database password is an Actions secret</td><td><span class="pill met">Met</span></td><td><code>deploy.yaml</code> <code>secrets.DB_PASSWORD</code> on stdin; O151</td></tr>
+        <tr><td class="id">D4</td><td>Each service has its own <code>.env</code>, written from scratch every run</td><td><span class="pill met">Met</span></td><td><code>update.sh</code> <code>write_settings</code> (<code>install -m 600</code>, never appended)</td></tr>
+        <tr><td class="id">D5</td><td>URLs between services point at 127.0.0.1</td><td><span class="pill met">Met</span></td><td><code>services/planner-service/.env.example</code>, <code>services/frontend/.env.example</code>, registry <code>DATABASE_URL</code> in <code>update.sh</code></td></tr>
+        <tr><td class="id">D6</td><td>Deploy checks out <code>github.sha</code>; re-running an older green deploy puts that commit back for every service</td><td><span class="pill partly">Partly</span></td><td><code>update.sh</code> <code>git fetch origin $SHA; reset --hard</code>, live-commit check; scripts from the run's checkout (O150, A76). Not yet shown (O162). Only commits that contain these scripts can be rolled back to (<code>deploy/README.md</code> "Roll back")</td></tr>
+        <tr><td class="id">D7</td><td>After <code>systemctl restart</code>, poll <code>/health</code>; a startup crash is a red deploy</td><td><span class="pill partly">Partly</span></td><td><code>update.sh</code> <code>wait_for</code> on 8000, 8001, 8002, 3000 under <code>set -e</code>; polling visible in all 3 run logs. A red run not shown yet (O162)</td></tr>
+        <tr><td class="id">D8</td><td>Frontend: <code>npm run build</code> once per deploy, then <code>npm run start</code>; 3000 open in the SG</td><td><span class="pill met">Met</span></td><td><code>update.sh</code> (build), <code>agropilot-frontend.service</code> (<code>next start</code>), O165</td></tr>
+        <tr><td class="id">D9</td><td>Topology: frontend :3000 public, planner/weather/registry on 127.0.0.1, Elastic IP</td><td><span class="pill met">Met</span></td><td><code>deploy/systemd/*.service</code> <code>--host 127.0.0.1</code>; O153 (52.73.120.88), O154 (8000 closed), O165</td></tr>
+        <tr><td class="id">D10</td><td>Instance keeps the S3 role; pipeline writes <code>AWS_S3_BUCKET</code>, <code>AWS_REGION</code>, no access keys</td><td><span class="pill met">Met</span></td><td><code>deploy.yaml</code> vars, <code>update.sh</code> <code>check_s3_settings</code>; role named <code>tomer-k-agropilot-registry</code> since the task's name was taken (O158); real upload checked (A85)</td></tr>
+        <tr><td class="id">D11</td><td>Show once: merge a breaking deploy, re-run the last green one, confirm commit and <code>/health</code></td><td><span class="pill notmet">Not met</span></td><td>Not done yet: after the merge by the owner's choice (O162, plan S15)</td></tr>
+        <tr><td class="id">D12</td><td>Open <code>http://&lt;elastic-ip&gt;:3000</code> and read today's plan for North block</td><td><span class="pill partly">Partly</span></td><td>Run 46254403082 <code>http://127.0.0.1:3000/ -&gt; 200</code>; live at 52.73.120.88:3000. Read-out and screenshot planned in S15</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>API tests</h3>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Id</th><th>What it asks</th><th>Status</th><th>Evidence</th></tr></thead>
+      <tbody>
+        <tr><td class="id">A1</td><td>Branch coverage near 100%, <code>fail_under</code> at that number, on registry, weather, planner</td><td><span class="pill met">Met</span></td><td>100% line+branch today in all three; <code>branch = true</code>, <code>fail_under = 100</code> in each <code>pyproject.toml</code>; no <code>pragma: no cover</code>; Y39, O147</td></tr>
+        <tr><td class="id">A2</td><td>Under 100: name the missing lines in the PR</td><td><span class="pill met">Met</span></td><td>Nothing missing (omit only <code>tests/*</code>, registry also <code>scripts/*</code>)</td></tr>
+        <tr><td class="id">A3</td><td>A test asserts the result, not only the status code</td><td><span class="pill met">Met</span></td><td>An AST scan of every <code>test_*.py</code> found no test whose only asserts are on <code>status_code</code>; e.g. <code>test_matrix.py::test_patch_plot_field</code> checks the stored row</td></tr>
+        <tr><td class="id">A4</td><td>Mock a dead database, a dead Open-Meteo, a dead upstream; never call Open-Meteo or AWS</td><td><span class="pill met">Met</span></td><td><code>test_matrix.py</code> (broken/locked/corrupt DB), <code>weather tests/test_forecast.py::test_provider_down_*</code>, <code>planner tests/test_plan.py</code>, moto in <code>registry tests/conftest.py</code></td></tr>
+        <tr><td class="id">A5</td><td>Upload the HTML report, also when tests fail</td><td><span class="pill met">Met</span></td><td><code>if: always()</code> upload of <code>htmlcov/</code> in all three workflows</td></tr>
+        <tr><td class="id">A6</td><td>Any order and <code>pytest -n auto</code>; own database and cache per test</td><td><span class="pill met">Met</span></td><td>CI runs <code>-n auto</code>; <code>pytest-randomly</code> (A78); registry private DB copy per test, weather <code>empty_cache</code> fixture; PostgreSQL mode refuses <code>-n</code> (A79)</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>UI tests with Playwright</h3>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Id</th><th>What it asks</th><th>Status</th><th>Evidence</th></tr></thead>
+      <tbody>
+        <tr><td class="id">U1</td><td>One test: open <code>/</code>, open North block, see "Water for ..." or "No irrigation today" on screen</td><td><span class="pill met">Met</span></td><td><code>services/frontend/tests/grower-path.spec.ts</code> (<code>getByRole</code>, <code>toBeVisible</code>); text check widened to "h or min" (A84)</td></tr>
+        <tr><td class="id">U2</td><td>Runs in CI in its own job, parallel to the API jobs, installs Chromium</td><td><span class="pill met">Met</span></td><td><code>frontend.yaml</code> job <code>frontend-ui</code> (no <code>needs</code>), <code>npx playwright install --with-deps chromium</code>; green on PR #31; report uploaded <code>if: always()</code></td></tr>
+        <tr><td class="id">U3</td><td>Renders a plan with Open-Meteo and AWS unreachable</td><td><span class="pill met">Met</span></td><td><code>playwright.config.ts</code>: fake Open-Meteo <code>tests/fake-open-meteo.py</code>, empty <code>AWS_S3_BUCKET</code>, no credentials in CI; O160</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>Dependency audit</h3>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Id</th><th>What it asks</th><th>Status</th><th>Evidence</th></tr></thead>
+      <tbody>
+        <tr><td class="id">AU1</td><td>Frontend: <code>npm audit --audit-level=critical</code></td><td><span class="pill met">Met</span></td><td><code>frontend.yaml</code> <code>frontend-audit</code>, exact command</td></tr>
+        <tr><td class="id">AU2</td><td>Each Python service: <code>uv audit --locked --output-format json</code>, fail only on critical (GHSA label or CVSS &ge; 9.0, look up if no score)</td><td><span class="pill met">Met</span></td><td><code>ci/audit/uv_audit_gate.py</code> in registry/weather/planner <code>*-audit</code>; GitHub advisory + OSV lookup, fails closed (A81, O161)</td></tr>
+        <tr><td class="id">AU3</td><td>Gate simulated: critical fixture exits non-zero, high exits 0, real report exits 0 (one Python service + frontend)</td><td><span class="pill met">Met</span></td><td><code>registry-audit</code> and <code>frontend-audit</code> fixture steps, <code>ci/audit/fixtures/{uv,npm}-{critical,high}.json</code>; green on PR #31</td></tr>
+        <tr><td class="id">AU4</td><td>Fixtures are reports; nothing vulnerable in the lockfiles</td><td><span class="pill met">Met</span></td><td><code>ci/audit/README.md</code>; real reports exit 0 in CI</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>Bonus: the photo feature in CI</h3>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Id</th><th>What it asks</th><th>Status</th><th>Evidence</th></tr></thead>
+      <tbody>
+        <tr><td class="id">B1</td><td>moto tests assert the object in the fake bucket and its key</td><td><span class="pill met">Met</span></td><td><code>tests/test_photo.py::test_upload_stores_the_object_and_the_row</code>, <code>test_key_uses_the_plots_current_farm</code>, <code>test_second_upload_overwrites_object_and_row</code></td></tr>
+        <tr><td class="id">B2</td><td>Failures: unknown plot, invalid file, S3 down</td><td><span class="pill met">Met</span></td><td><code>test_upload_to_unknown_plot_is_404_and_s3_untouched</code>, the 422 tests, <code>test_bucket_missing_is_503_and_logged</code>, <code>test_s3_failure_on_upload_is_503_and_row_unchanged</code> (monkeypatched client)</td></tr>
+        <tr><td class="id">B3</td><td>Tests can't reach the real bucket, even with <code>~/.aws/credentials</code></td><td><span class="pill met">Met</span></td><td><code>tests/conftest.py</code> <code>no_real_aws</code> (fake keys, <code>/dev/null</code> credential files, no profile) + <code>mock_aws</code> per test</td></tr>
+        <tr><td class="id">B4</td><td>Mind when settings are read and when the boto3 client is made</td><td><span class="pill met">Met</span></td><td>Bucket set in <code>conftest.py</code> before import; <code>photos.py:41</code> <code>s3_client()</code> built per request; <code>test_s3_client_uses_the_configured_region</code></td></tr>
+        <tr><td class="id">B5</td><td>Be ready to say what the test proves and what can still break in production</td><td><span class="pill partly">Partly</span></td><td>Only in <code>docs/superpowers/specs/2026-11-29-p3-design.md</code> 5.1; <code>docs/pr/p3.md</code> not written (S14)</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>Submit</h3>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Id</th><th>What it asks</th><th>Status</th><th>Evidence</th></tr></thead>
+      <tbody>
+        <tr><td class="id">S1</td><td>Work on <code>p3</code>, open a PR into <code>main</code></td><td><span class="pill partly">Partly</span></td><td>Draft PR #31 at 540734b, 9 checks green; no body yet; <code>frontend-ui</code> not required in <code>protect-main</code> yet</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2>Out of spec</h2>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>What</th><th>Form</th><th>Where</th><th>Recorded</th></tr></thead>
+      <tbody>
+        <tr><td><code>GET /v1/plots/{id}/photo</code> sends <code>Cache-Control: no-store</code> (the tutorial asks only for the content type)</td><td>API</td><td><code>services/registry-service/photos.py:123</code></td><td><span class="pill unrecorded">unrecorded</span> (spec 5.1 only; A83 covers the frontend's)</td></tr>
+        <tr><td>Deploy also waits for <code>/v1/farms</code> (proves the database) beyond <code>/health</code></td><td>behaviour</td><td><code>deploy/update.sh</code></td><td><span class="pill unrecorded">unrecorded</span> (spec 5.7 only)</td></tr>
+        <tr><td>The Playwright test also checks the empty Photo panel</td><td>tooling</td><td><code>tests/grower-path.spec.ts</code></td><td><span class="pill unrecorded">unrecorded</span> (spec 5.4 only)</td></tr>
+        <tr><td>Unit tests of the audit gates, run in CI</td><td>tooling</td><td><code>ci/audit/test_uv_audit_gate.py</code>, <code>npm_audit_gate.test.mjs</code>; audit jobs</td><td><span class="pill unrecorded">unrecorded</span></td></tr>
+        <tr><td>Coverage table appended to the GitHub job summary</td><td>tooling</td><td><code>--cov-report=markdown-append</code> in the 3 Python workflows</td><td><span class="pill unrecorded">unrecorded</span></td></tr>
+        <tr><td>Photo panel on the plot page (upload, view, replace)</td><td>UI</td><td><code>src/components/plot-photo.tsx</code>, <code>photo-card.tsx</code>, <code>actions.ts</code>, <code>photo/route.ts</code></td><td><span class="pill recorded">O159, extras.md</span></td></tr>
+        <tr><td>6 MB server action limit, 20 s upload timeout</td><td>behaviour</td><td><code>next.config.ts</code>, <code>src/lib/registry.ts</code></td><td><span class="pill recorded">A82</span></td></tr>
+        <tr><td>Photo existence probe, route handler, plain <code>&lt;img&gt;</code></td><td>behaviour</td><td><code>plot-photo.tsx</code>, <code>photo/route.ts</code></td><td><span class="pill recorded">A83</span></td></tr>
+        <tr><td>Route check: every route needs a test, table printed</td><td>tooling</td><td><code>services/*/tests/route_check.py</code></td><td><span class="pill recorded">Y39, A80, extras.md</span></td></tr>
+        <tr><td><code>pytest-randomly</code></td><td>tooling</td><td><code>services/*/pyproject.toml</code></td><td><span class="pill recorded">A78, extras.md</span></td></tr>
+        <tr><td>PostgreSQL test mode refuses <code>-n</code></td><td>tooling</td><td><code>registry tests/conftest.py</code></td><td><span class="pill recorded">A79</span></td></tr>
+        <tr><td>Our own npm gate on top of <code>npm audit --audit-level=critical</code></td><td>tooling</td><td><code>ci/audit/npm_audit_gate.mjs</code></td><td><span class="pill recorded">O161</span></td></tr>
+        <tr><td>uv gate fails closed on a failed lookup</td><td>behaviour</td><td><code>ci/audit/uv_audit_gate.py</code></td><td><span class="pill recorded">A81</span></td></tr>
+        <tr><td>Photo routes 503 "not configured" with no bucket; settings optional</td><td>behaviour</td><td><code>config.py</code>, <code>photos.py</code></td><td><span class="pill recorded">O163</span></td></tr>
+        <tr><td>Parallel first uploads give 409; plot deleted mid-upload gives 404</td><td>API</td><td><code>photos.py</code> <code>lock_plot</code></td><td><span class="pill recorded">O164</span></td></tr>
+        <tr><td><code>plot_photos</code> table with cascade delete; S3 object left behind</td><td>behaviour</td><td><code>tables.py</code></td><td><span class="pill recorded">O157</span></td></tr>
+        <tr><td>Seeding moved into <code>update.sh</code>; fetch of the run's own sha</td><td>behaviour</td><td><code>deploy/update.sh</code></td><td><span class="pill recorded">A75, A76</span></td></tr>
+        <tr><td>Random superuser password per run; <code>registry</code> not a superuser</td><td>behaviour</td><td><code>deploy/setup.sh</code></td><td><span class="pill recorded">A74</span></td></tr>
+        <tr><td>Two live-only Negev demo plots re-added after the fresh seed</td><td>behaviour</td><td>production database</td><td><span class="pill recorded">O156, Y37</span></td></tr>
+        <tr><td><code>tomer-k-</code> names for bucket, role, policy</td><td>behaviour</td><td>AWS</td><td><span class="pill recorded">O158</span></td></tr>
+        <tr><td>One workflow per service kept, no combined <code>ci.yaml</code></td><td>tooling</td><td><code>.github/workflows/</code></td><td><span class="pill recorded">A77</span></td></tr>
+        <tr><td>P3 design and plan</td><td>docs</td><td><code>docs/superpowers/specs/</code>, <code>plans/</code></td><td><span class="pill recorded">extras.md</span></td></tr>
+      </tbody>
+    </table>
+  </div>
+</main>
+</body>
+</html>

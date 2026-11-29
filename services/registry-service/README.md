@@ -19,7 +19,7 @@ uv run uvicorn main:app --port 8000
 - Health check: `/health`: 200 `{"status": "ok"}` when the API answers and the database runs a query; 503 `UNAVAILABLE` (with `Retry-After`) when the database is down.
 - Demo UI: `/ui`, which opens on a playground for trying any request
 
-**Settings.** The one required setting is `DATABASE_URL`, read from the environment or from `.env` (the environment wins). Without it the service stops at startup with `Missing required setting DATABASE_URL. Copy .env.example to .env and fill it in.` A malformed URL (for example `postgres://...` instead of `postgresql+psycopg://...`) also stops it with one line: `DATABASE_URL is not a valid database URL. ...`. `.env.example` has a line for each database:
+**Settings.** The one required setting is `DATABASE_URL`, read from the environment or from `.env` (the environment wins). Without it the service stops at startup with `Missing required setting DATABASE_URL. Copy .env.example to .env and fill it in.` The two photo settings are optional (see "Plot photo" below). A malformed URL (for example `postgres://...` instead of `postgresql+psycopg://...`) also stops it with one line: `DATABASE_URL is not a valid database URL. ...`. `.env.example` has a line for each database:
 
 | Database | `DATABASE_URL` |
 | --- | --- |
@@ -35,7 +35,7 @@ uv run python seed.py                       # uses DATABASE_URL from .env
 DATABASE_URL='postgresql+psycopg://...' uv run python seed.py   # or give it directly
 ```
 
-It is all or nothing, in one transaction. If any of the five tables already exists it prints `Tables already exist; nothing changed.` and exits 1, so it can't harm a database that is in use. `bash seed_registry.sh` does the same for a SQLite file: it deletes the file first, then runs `seed.py` on it. The schema lives in `tables.py`, the rows in `seed.py`.
+It is all or nothing, in one transaction. If any of the six tables already exists it prints `Tables already exist; nothing changed.` and exits 1, so it can't harm a database that is in use. `bash seed_registry.sh` does the same for a SQLite file: it deletes the file first, then runs `seed.py` on it. The schema lives in `tables.py`, the rows in `seed.py`.
 
 ## Endpoints
 
@@ -47,15 +47,34 @@ It is all or nothing, in one transaction. If any of the five tables already exis
 
 `GET /v1/plots?farm_id=...` filters plots by farm. Deleting a farm that still has plots gives 409.
 
+**Plot photo.** One photo per plot, stored in S3 (`photos.py`):
+
+| Route | What it does |
+| --- | --- |
+| `POST /v1/plots/{id}/photo` | multipart field `file` (`image/jpeg`, `image/png` or `image/webp` in any case, stored lowercase; 1 byte to 5 MB). Writes the bytes to S3 under `{farm_id}/{plot_id}/photo`, then the key and type to the `plot_photos` table. `201` with `plot_id`, `key`, `content_type`. A second upload overwrites both. |
+| `GET /v1/plots/{id}/photo` | the bytes, with the stored content type and `Cache-Control: no-store` |
+
+Unknown plot or no photo yet: 404 `NOT_FOUND`. Missing or wrong `file` field (no field, text instead of a file, a body that is not multipart): 422 `VALIDATION` "file: send the photo as the multipart field `file`". Empty file, other type, over 5 MB, or first bytes that are not a JPEG, PNG or WebP signature matching the declared type: 422 `VALIDATION`, and S3 is not called. Any boto3 error (no bucket, S3 unreachable, no credentials): 503 `UNAVAILABLE`, logged, and the stored row is unchanged. The plot JSON has no photo fields. Deleting a plot deletes its row; the S3 object stays. Each upload is one transaction that locks the plot (`FOR UPDATE`), writes to S3, then writes the row: uploads to one plot run one after another (the second waits, never a 409), and a change or delete of that plot waits for the upload to finish.
+
+Two optional settings: `AWS_S3_BUCKET` (the bucket's name) and `AWS_REGION` (`us-east-1`; unset, boto3 uses its own default). Without a bucket both photo routes answer 503 `Photo storage is not configured` (after the 404 and 422 checks) and everything else works, so the seed and local tools need no AWS settings. No access key goes in `.env`: boto3 finds the credentials itself, `~/.aws/credentials` on a laptop and the instance's IAM role on EC2. The tests use moto's in-memory S3 with fake credentials, so they never reach AWS.
+
+```bash
+curl -s -F "file=@north.jpg;type=image/jpeg" http://127.0.0.1:8000/v1/plots/c8f3d1b0-4d2e-5a1b-8b22-1d6e3f702002/photo
+```
+
 **Planting date and time zones.** A `planting_date` may not be in the future, and "today" is the client's local date. Send it as a header with an IANA zone name, for example `Time-Zone: Asia/Jerusalem`. With no header, today is taken in UTC+14, the first zone to reach a new day, so nobody is rejected for entering their own date. An unknown zone gives 422. Every real zone lies between UTC−12 and UTC+14, so a client can't move "today" more than a day past UTC. The demo UI sends the browser's zone.
 
 ## Test it
 
 ```bash
-uv run pytest          # SQLite: 448 passed, 2 skipped (PostgreSQL-only tests), about 10 s
+uv run pytest          # SQLite: 534 passed, 2 skipped (PostgreSQL-only tests), about 20 s
 ```
 
 `uv run pytest --cov` checks 100% line and branch coverage.
+
+`uv run pytest -n auto --cov` runs the tests in parallel, one process per CPU (`pytest-xdist`). `pytest-randomly` shuffles the order on every run and prints the seed (`Using --randomly-seed=...`); `--randomly-seed=<seed>` repeats that order. Each worker process seeds its own SQLite file once (the session `seeded_db` fixture, in that worker's temp folder) and every test copies it, and each worker has its own fake AWS credentials and moto bucket, so tests pass in any order and in parallel.
+
+Every route must be called by at least one test: `tests/route_check.py` (the same file in each Python service) records the (method, route) of every request a test sends through the `TestClient`, merges the records from all xdist workers, prints a table (method, path, number of tests) and fails the run naming each route no test called. With `GITHUB_STEP_SUMMARY` set it adds the table to the job summary. It checks only whole-suite runs (no file or test named), so `uv run pytest tests/test_x.py` still works; `-k` and `--deselect` are checked.
 
 `uv audit --locked --preview-features audit-command` checks `uv.lock` for known vulnerabilities (O149).
 
@@ -67,6 +86,8 @@ Tests need no `.env`. Each test gets its own copy of a freshly seeded SQLite fil
 sudo -u postgres createdb -O registry registry_test
 TEST_DATABASE_URL='postgresql+psycopg://registry:<password>@localhost:5432/registry_test?connect_timeout=3&options=-c%20statement_timeout%3D5000' uv run pytest
 ```
+
+PostgreSQL mode runs serially: every test drops and re-seeds the same database, so two workers would wipe each other's data. With `TEST_DATABASE_URL` set, `-n` is refused with a clear message (`tests/conftest.py`).
 
 Result: 433 passed, 17 skipped. The skipped ones break a SQLite file (missing, read-only, corrupt, locked), which doesn't exist on PostgreSQL. Two tests run only on PostgreSQL: the farm-row lock during plot writes, and the all-or-nothing seed.
 

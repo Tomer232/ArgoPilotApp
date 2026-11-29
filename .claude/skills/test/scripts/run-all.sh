@@ -2,7 +2,8 @@
 # Run every test suite in the repo and print one line per suite.
 #   bash .claude/skills/test/scripts/run-all.sh
 # Suites: registry, weather and planner (pytest), frontend (vitest, lint, build),
-# then a dependency audit for each of the four services (uv audit, npm audit).
+# then a dependency audit for each of the four services (uv audit, npm audit), failing only on critical.
+# The Playwright test (npm run test:ui) is not run here; CI runs it in the frontend-ui job.
 # Each suite's full output goes to $LOG_DIR/<suite>.log (default /tmp/agropilot-tests).
 # Exit code 0 only when every suite passed. Used by the deploy and submit-task skills.
 
@@ -31,9 +32,9 @@ frontend_running() {
 
 mkdir -p "$LOG_DIR"
 
-run_suite registry services/registry-service uv run pytest -q --cov
-run_suite weather  services/weather-service  uv run pytest -q --cov
-run_suite planner  services/planner-service  uv run pytest -q --cov
+run_suite registry services/registry-service uv run pytest -n auto -q --cov
+run_suite weather  services/weather-service  uv run pytest -n auto -q --cov
+run_suite planner  services/planner-service  uv run pytest -n auto -q --cov
 run_suite frontend-test services/frontend npm run coverage
 run_suite frontend-lint services/frontend npm run lint
 
@@ -45,10 +46,12 @@ else
   run_suite frontend-build services/frontend npm run build
 fi
 
-# Dependency audits, as in CI: uv audit checks uv.lock; npm audit gates on high and critical in production.
-run_suite registry-audit services/registry-service uv audit --locked --preview-features audit-command
-run_suite weather-audit  services/weather-service  uv audit --locked --preview-features audit-command
-run_suite planner-audit  services/planner-service  uv audit --locked --preview-features audit-command
-run_suite frontend-audit services/frontend npm audit --omit=dev --audit-level=high
+# Dependency audits, as in CI: fail only on a critical advisory (ci/audit/README.md).
+# uv audit exits 1 on any finding, so its JSON report goes through our gate.
+UV_AUDIT='uv audit --locked --output-format json --preview-features audit-command,json-output > .audit.json 2> /dev/null; python3 ../../ci/audit/uv_audit_gate.py .audit.json; status=$?; rm -f .audit.json; exit $status'
+run_suite registry-audit services/registry-service sh -c "$UV_AUDIT"
+run_suite weather-audit  services/weather-service  sh -c "$UV_AUDIT"
+run_suite planner-audit  services/planner-service  sh -c "$UV_AUDIT"
+run_suite frontend-audit services/frontend npm audit --audit-level=critical
 
 exit "$FAILED"

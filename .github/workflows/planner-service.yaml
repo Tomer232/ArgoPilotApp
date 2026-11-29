@@ -21,8 +21,15 @@ jobs:
       - name: Install dependencies
         run: uv sync --locked
 
+      # In parallel (-n auto) and in a random order (pytest-randomly prints the seed).
+      # Coverage must stay at 100% line and branch (fail_under in pyproject.toml), and
+      # the route check fails the run if any route has no test. Both tables go to the
+      # job summary.
       - name: Run tests with coverage
-        run: uv run pytest --cov --cov-report=term --cov-report=html
+        run: >-
+          uv run pytest -n auto --cov
+          --cov-report=term --cov-report=html
+          --cov-report=markdown-append:$GITHUB_STEP_SUMMARY
 
       - name: Upload coverage report
         if: always()
@@ -37,6 +44,9 @@ jobs:
     defaults:
       run:
         working-directory: services/planner-service
+    env:
+      # The gate looks each finding up in GitHub's advisory database; the token avoids its rate limit.
+      GITHUB_TOKEN: ${{ github.token }}
 
     steps:
       - uses: actions/checkout@v7
@@ -44,5 +54,9 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@v10.3.3
 
-      - name: Audit dependencies
-        run: uv audit --locked --preview-features audit-command
+      # uv audit exits 1 on any advisory and has no severity switch, so its JSON report
+      # goes to our gate, which fails only on a critical one (ci/audit/README.md).
+      - name: Audit dependencies (fail only on critical)
+        run: |
+          uv audit --locked --output-format json --preview-features audit-command,json-output > audit.json || true
+          python3 ../../ci/audit/uv_audit_gate.py audit.json

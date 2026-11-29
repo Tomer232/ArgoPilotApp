@@ -3,6 +3,7 @@ import { Suspense } from "react";
 import { PlanNavigationProvider } from "@/components/plan-controls";
 import { Pill } from "@/components/pill";
 import { PlotNotFound } from "@/components/plot-not-found";
+import { PlotPhoto } from "@/components/plot-photo";
 import { PlotSwitcher, type SwitcherFarm } from "@/components/plot-switcher";
 import { ProblemNotice } from "@/components/problem-notice";
 import { TodayRecommendation } from "@/components/today-recommendation";
@@ -13,7 +14,7 @@ import { getPlan } from "@/lib/planner";
 import type { PlanQuery } from "@/lib/plan-query";
 import { getPlot, listCrops, listFarms, listPlots, listSoils, type Farm, type Plot } from "@/lib/registry";
 
-/** The plot page: today's answer first, then the next 7 days (FR-2.16). */
+/** The plot page: today's answer first, then the next 7 days (FR-2.16), then the plot photo. */
 export default function PlotPage({ params, searchParams }: PageProps<"/plots/[id]">) {
   return (
     <main className="mx-auto w-full max-w-5xl px-4 py-6 lg:px-8 lg:py-8">
@@ -100,6 +101,14 @@ async function PlotPlan({ plotId, query }: { plotId: string; query: PlanQuery })
             </p>
           )}
         </>
+      )}
+      {plot.ok && (
+        // Its own Suspense: the plan above never waits for the photo, and shows whatever it does.
+        <div className="mt-4">
+          <Suspense fallback={<p className="text-muted-foreground">Loading the photo</p>}>
+            <PlotPhoto plotId={plot.data.id} />
+          </Suspense>
+        </div>
       )}
     </PlanNavigationProvider>
   );
