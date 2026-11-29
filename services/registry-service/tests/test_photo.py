@@ -438,3 +438,13 @@ def test_other_methods_are_405(client):
 def test_s3_client_uses_the_configured_region():
     """The factory builds a client for AWS_REGION; nothing is called yet."""
     assert photos.s3_client().meta.region_name == "us-east-1"
+
+
+def test_s3_client_gives_up_before_the_frontend_does():
+    """Short timeouts and one retry, so a slow S3 is a 503 well inside the frontend's 20 s (QA-2)."""
+    config = photos.s3_client().meta.config
+    assert config.connect_timeout == 3
+    assert config.read_timeout == 5
+    assert config.retries == {"total_max_attempts": 2, "mode": "standard"}
+    worst_case = config.retries["total_max_attempts"] * (config.connect_timeout + config.read_timeout) + 1
+    assert worst_case < 20

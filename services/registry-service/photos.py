@@ -9,6 +9,7 @@ the stored row still describes the previous photo, or there is no row at all.
 import logging
 
 import boto3
+from botocore.config import Config
 from botocore.exceptions import BotoCoreError, ClientError
 from fastapi import APIRouter, Response, UploadFile
 from sqlalchemy import Connection, delete, insert, select
@@ -42,9 +43,17 @@ def lock_plot(conn: Connection, plot_id: str) -> dict:
     return dict(row)
 
 
+# The frontend gives an upload 20 s. boto3's defaults (60 s per read, retries) are longer, so
+# a slow S3 could store a photo the page already reported as failed (QA-2). With these, the
+# worst case is 2 tries x (3 s connect + 5 s read) + under 1 s wait between them: a 503 before 20 s.
+# total_max_attempts counts the first try; botocore's "max_attempts" would count only the retries.
+S3_CONFIG = Config(connect_timeout=3, read_timeout=5, retries={"total_max_attempts": 2, "mode": "standard"})
+
+
 def s3_client():
-    """A new S3 client for this request. No credentials in code: boto3 finds them itself."""
-    return boto3.client("s3", region_name=settings.aws_region)
+    """A new S3 client for this request, with short timeouts (S3_CONFIG).
+    No credentials in code: boto3 finds them itself."""
+    return boto3.client("s3", region_name=settings.aws_region, config=S3_CONFIG)
 
 
 def read_photo(upload: UploadFile) -> bytes:
