@@ -75,12 +75,16 @@ jobs:
       - name: Deploy this commit
         env:
           DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
+          AWS_S3_BUCKET: ${{ vars.AWS_S3_BUCKET }}
+          AWS_REGION: ${{ vars.AWS_REGION }}
         run: |
           ssh_options=(-i ~/.ssh/deploy.pem -o BatchMode=yes)
           ssh "${ssh_options[@]}" "ubuntu@$EC2_HOST" 'mkdir -p /tmp/agropilot-deploy'
           scp "${ssh_options[@]}" deploy/setup.sh deploy/update.sh "ubuntu@$EC2_HOST:/tmp/agropilot-deploy/"
+          # The password goes on stdin. The bucket and region are not secrets: they go
+          # in sudo's environment, and update.sh checks their shape before using them.
           printf '%s' "$DB_PASSWORD" | ssh "${ssh_options[@]}" "ubuntu@$EC2_HOST" \
-            "sudo bash /tmp/agropilot-deploy/update.sh '$GITHUB_SHA'"
+            "sudo AWS_S3_BUCKET='$AWS_S3_BUCKET' AWS_REGION='$AWS_REGION' bash /tmp/agropilot-deploy/update.sh '$GITHUB_SHA'"
 
       - name: Close SSH
         if: always() && env.SSH_RULE_ID != ''

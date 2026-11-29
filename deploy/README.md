@@ -7,33 +7,38 @@ The whole system runs on one EC2 instance in us-east-1, from the course tutorial
                          │ server-side only
           ┌──────────────┼──────────────┐
           ▼              ▼              ▼
- :8000 registry    127.0.0.1:8002   127.0.0.1:8001
- (public, as in    planner ───────▶ weather ──▶ Open-Meteo
-  the tutorial)       │
-          ▼           └──▶ registry
- PostgreSQL 127.0.0.1:5432, database "registry"
+ 127.0.0.1:8000   127.0.0.1:8002   127.0.0.1:8001
+ registry          planner ───────▶ weather ──▶ Open-Meteo
+     │                │
+     │                └──▶ registry
+     ├──▶ S3 bucket (plot photos, through the instance's IAM role)
+     ▼
+ PostgreSQL 17 in Docker (container agropilot-postgres), 127.0.0.1:5432, database "registry"
 ```
+
+Only the frontend (3000) is reachable from the internet. The registry listens on 127.0.0.1, so `/ui` and `/docs` are reached through an SSH tunnel (see Operate).
 
 | | |
 | --- | --- |
 | Instance | `i-02119bbbf95e78e0c` (`agropilot-dev-registry`), t3.medium, Ubuntu 24.04 |
-| Security group | `agropilot-dev-registry-sg`: 22 and 8000 from my laptop IP only (Y32), 3000 and ICMP from anywhere |
+| Security group | `agropilot-dev-registry-sg`: 22 from my laptop IP only (Y32), 3000 and ICMP from anywhere; 8000 is not open (the registry listens on 127.0.0.1) |
 | App URL | `http://<public-ip>:3000` (the IP changes on every stop/start, O115) |
-| Registry API | `http://<public-ip>:8000/v1/...`, docs at `/docs` |
+| Registry API | on the server only: `http://127.0.0.1:8000/v1/...`; from the laptop through `ssh -L 8000:127.0.0.1:8000`, docs at `/docs` |
+| Database | container `agropilot-postgres`, image `postgres:17.12` (pinned in `setup.sh`), named volume `agropilot-pgdata`, port 5432 on 127.0.0.1 only; its settings in `/opt/agropilot/postgres.env` (mode 600, root) |
 | Code | `/opt/agropilot/app`, a clone of `main`, owned by `agropilot` |
 | Service account | `agropilot`: system user, no login shell, home `/opt/agropilot` (Y31) |
 | Units | `deploy/systemd/agropilot-{registry,weather,planner,frontend}.service` |
-| Settings | each service's `.env` (frontend `.env.local`), mode 600, from `.env.example`; the registry's has the generated database password (A69) |
+| Settings | each service's `.env` (frontend `.env.local`), mode 600, from `.env.example`; the registry's has the generated database password (A69), `AWS_S3_BUCKET` and `AWS_REGION`, and no access key |
 
 ## First-time setup (done by hand on 2026-11-22; `setup.sh` now does it)
 
 `setup.sh` does steps 1-4, 7 and 8 and is safe to run on every deploy (it checks each step first); `update.sh` runs it. The steps stay here as the explanation. By hand, run on the instance as `ubuntu`. `as` is `sudo -u agropilot -H env HOME=/opt/agropilot`.
 
-1. Packages: `sudo apt install -y postgresql sqlite3 git curl xz-utils`; Node.js 22 LTS from the nodejs.org tarball into `/usr/local` (check it with `SHASUMS256.txt`); uv with `curl -LsSf https://astral.sh/uv/install.sh | sudo env UV_INSTALL_DIR=/usr/local/bin UV_NO_MODIFY_PATH=1 sh`.
+1. Packages: `sudo apt install -y docker.io sqlite3 git curl xz-utils` and `sudo systemctl enable --now docker`; Node.js 22 LTS from the nodejs.org tarball into `/usr/local` (check it with `SHASUMS256.txt`); uv with `curl -LsSf https://astral.sh/uv/install.sh | sudo env UV_INSTALL_DIR=/usr/local/bin UV_NO_MODIFY_PATH=1 sh`.
 2. Account: `sudo useradd --system --create-home --home-dir /opt/agropilot --shell /usr/sbin/nologin agropilot`.
 3. Code: `as git clone https://github.com/Tomer232/ArgoPilotApp.git /opt/agropilot/app`.
-4. Database: a password from `openssl rand -hex 24`, then as `postgres`: `CREATE ROLE registry LOGIN PASSWORD '...'` and `CREATE DATABASE registry OWNER registry`. Write `DATABASE_URL=postgresql+psycopg://registry:<password>@localhost:5432/registry?connect_timeout=3&options=-c%20statement_timeout%3D5000` to `services/registry-service/.env`. Never print it.
-5. Settings: copy `.env.example` to `.env` for weather and planner, and to `.env.local` for the frontend (the defaults point at 127.0.0.1). `chmod 600` all four.
+4. Database: write `/opt/agropilot/postgres.env` (mode 600, root) with only `POSTGRES_PASSWORD=<random>`, the password of the image's superuser `postgres`; `setup.sh` writes a new random one on every run. The image reads it only the first time it fills an empty volume, and nothing ever logs in with it: the superuser is used only through `docker exec` on the container's local socket, which the image trusts. Then `sudo docker run -d --name agropilot-postgres --restart unless-stopped -p 127.0.0.1:5432:5432 -v agropilot-pgdata:/var/lib/postgresql/data --env-file /opt/agropilot/postgres.env postgres:17.12`. Then, as `postgres` through `sudo docker exec -i agropilot-postgres psql -U postgres -d postgres`: a password from `openssl rand -hex 24`, `CREATE ROLE registry LOGIN PASSWORD '...'` and `CREATE DATABASE registry OWNER registry`. `registry` owns its database and is not a superuser. Never print the password.
+5. Settings: write `DATABASE_URL=postgresql+psycopg://registry:<password>@127.0.0.1:5432/registry?connect_timeout=3&options=-c%20statement_timeout%3D5000`, `AWS_S3_BUCKET=...` and `AWS_REGION=...` to `services/registry-service/.env`; copy `.env.example` to `.env` for weather and planner, and to `.env.local` for the frontend (the defaults point at 127.0.0.1). `chmod 600` all four.
 6. Dependencies: `uv sync --frozen --no-dev` in each Python service; `npm ci && npm run build` in `services/frontend`.
 7. Demo data: `.venv/bin/python seed.py` in `services/registry-service` (refuses if any table exists).
 8. Units: copy `deploy/systemd/*.service` to `/etc/systemd/system/`, `sudo systemctl daemon-reload`, `sudo systemctl enable --now agropilot-registry agropilot-weather agropilot-planner agropilot-frontend`. The tutorial's old `registry.service` was disabled and removed (A70).
@@ -50,8 +55,10 @@ merge PR into main
        3. AWS: open port 22 for the runner's IP /32 (description github-deploy-<run id>), keep the rule id
        4. wait for SSH (ssh-keyscan, retry)
        5. scp deploy/setup.sh and deploy/update.sh to /tmp/agropilot-deploy/
-       6. ssh: pipe DB_PASSWORD into  sudo bash /tmp/agropilot-deploy/update.sh <sha>
-            update.sh: read the password from stdin -> setup.sh (idempotent) -> git reset to the sha
+       6. ssh: pipe DB_PASSWORD into  sudo AWS_S3_BUCKET=.. AWS_REGION=.. bash /tmp/agropilot-deploy/update.sh <sha>
+            update.sh: check the bucket and region -> read the password from stdin
+                       -> setup.sh (idempotent; Docker and the PostgreSQL container)
+                       -> git fetch origin <sha> and reset to it
                        -> write the 4 settings files -> dependencies -> build -> restart -> health checks
                        -> check the live commit equals the sha
        7. always (also on failure or cancel): revoke the port 22 rule by its id
@@ -66,14 +73,32 @@ Names set in the repository settings (values are never written here):
 | Secret | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | key of the IAM user `tomer.k-github-deploy` (describe and start our instance, open and close rules on our security group, nothing else) |
 | Secret | `EC2_SSH_KEY` | the `.pem` for user `ubuntu` |
 | Secret | `DB_PASSWORD` | the password of the PostgreSQL role `registry`; `setup.sh` sets the role's password to it on every run |
-| Variable | `EC2_INSTANCE_ID`, `EC2_SG_ID`, `AWS_REGION` | the instance, its security group, `us-east-1` |
+| Variable | `EC2_INSTANCE_ID`, `EC2_SG_ID` | the instance and its security group |
+| Variable | `AWS_REGION` | `us-east-1`: the region of the AWS CLI calls on the runner, and the bucket's region in the registry's `.env` |
+| Variable | `AWS_S3_BUCKET` | the plot photo bucket, written to the registry's `.env`; the instance reaches it through its IAM role, so no access key is written anywhere |
 
 - **Deploy:** merge the pull request.
-- **Deploy by hand, without a merge:** Actions tab, workflow `deploy`, "Run workflow" (or `gh workflow run deploy.yaml --ref main`).
+- **Deploy by hand, without a merge:** Actions tab, workflow `deploy`, "Run workflow" (or `gh workflow run deploy.yaml --ref main`). Another branch works too (`--ref p3`): `update.sh` fetches the run's own commit, not only `main`.
 - **Roll back:** re-run an older successful `deploy` run (`gh run rerun <run id>`). Only commits that already contain this `update.sh` and `setup.sh` can be rolled back to, because the scripts come from the commit being deployed.
-- **Emergency, GitHub Actions down:** on the server, `sudo cp /opt/agropilot/app/deploy/setup.sh /opt/agropilot/app/deploy/update.sh /tmp/ && sudo sed -n 's#^DATABASE_URL=.*://[^:]*:\([^@]*\)@.*#\1#p' /opt/agropilot/app/services/registry-service/.env | sudo bash /tmp/update.sh <sha>` (the password never leaves the server; the scripts run from `/tmp` because `update.sh` resets the clone).
+- **Emergency, GitHub Actions down:** on the server, `sudo cp /opt/agropilot/app/deploy/setup.sh /opt/agropilot/app/deploy/update.sh /tmp/ && sudo sed -n 's#^DATABASE_URL=.*://[^:]*:\([^@]*\)@.*#\1#p' /opt/agropilot/app/services/registry-service/.env | sudo AWS_S3_BUCKET=<bucket> AWS_REGION=us-east-1 bash /tmp/update.sh <sha>` (the password never leaves the server; the scripts run from `/tmp` because `update.sh` resets the clone).
 
-`update.sh` resets the code to the commit, writes the four settings files from scratch, installs the locked dependencies, rebuilds the frontend, restarts the four units, waits until each answers 200 (up to about a minute) and checks that the live commit is the one it was given.
+`update.sh` stops at once if `AWS_S3_BUCKET` or `AWS_REGION` is missing. It resets the code to the commit, writes the four settings files from scratch, installs the locked dependencies, rebuilds the frontend, restarts the four units, waits until each answers 200 (up to about a minute; the registry on `/health` and `/v1/farms`, which proves the database) and checks that the live commit is the one it was given.
+
+## PostgreSQL in Docker
+
+`setup.sh` installs `docker.io` from Ubuntu and keeps one container, `agropilot-postgres`, on every run:
+
+- writes `/opt/agropilot/postgres.env` from scratch, with a new random password for the image's superuser `postgres` (used only when the volume is first filled; never used to log in);
+- creates the container if it is missing; if it runs a different image tag than the one pinned in `setup.sh`, stops and removes it and creates it again on the same volume, so the data stays; starts it if it is stopped;
+- waits (up to about 2 minutes) until `pg_isready` answers over TCP inside the container, or fails the deploy;
+- as `postgres` through `docker exec` (psql on stdin): creates the role `registry` and the database `registry` (owned by it) if missing, and sets the role's password to `DB_PASSWORD` on every run;
+- seeds the demo rows only if the database has no tables.
+
+Roles: `registry` is a plain login role that owns its database, and is what the service connects with over 127.0.0.1:5432. It is not a superuser. The superuser `postgres` is reached only through `docker exec` on the instance.
+
+The data lives in the named volume `agropilot-pgdata`, so it survives a restart, a recreate of the container and a reboot (`--restart unless-stopped`). Changing the pinned tag to a newer 17.x patch is safe. A major version (18) cannot read a 17 data folder: that needs a dump and a restore, and is out of scope here.
+
+`setup.sh` does not install or remove the apt `postgresql` package. An old instance that still has apt PostgreSQL listening on 5432 would clash with the container's port. Our plan replaces that instance with a new, clean one, so `setup.sh` does not handle this case.
 
 ## Operate
 
@@ -82,9 +107,20 @@ systemctl status 'agropilot-*'                 # all four
 journalctl -fu agropilot-planner               # one service's log, live
 sudo systemctl restart agropilot-frontend      # one service
 sudo ss -ltnp | grep -E ':(3000|800[0-2]|5432)' # who listens where
+sudo docker ps -a --filter name=agropilot-postgres   # the database container and its state
+sudo docker logs --tail 100 -f agropilot-postgres   # its log, live
+sudo docker exec -it agropilot-postgres psql -U postgres -d registry   # a psql prompt inside it, as superuser
+curl -s http://127.0.0.1:8000/health            # the registry, from the server itself
 ```
 
-Start and stop the instance from the console (filter by the instance id, never by name: the account is shared). After a start, copy the new public IP; the services start by themselves. The course also stops the instance automatically 3 times a day, so it may be stopped at any time, and after each start it has a new public IP (O145). If SSH or port 8000 times out, your laptop's IP changed (new network): update the port 22 and 8000 rules to your current IP.
+The registry's `/ui` and `/docs` from the laptop, through an SSH tunnel (port 8000 is closed in the security group):
+
+```bash
+ssh -i <key>.pem -L 8000:127.0.0.1:8000 ubuntu@<public-ip>
+# then open http://localhost:8000/ui and http://localhost:8000/docs
+```
+
+Start and stop the instance from the console (filter by the instance id, never by name: the account is shared). After a start, copy the new public IP; the services and the database container start by themselves. The course also stops the instance automatically 3 times a day, so it may be stopped at any time, and after each start it has a new public IP (O145). If SSH times out, your laptop's IP changed (new network): update the port 22 rule to your current IP.
 
 ## Found on the first deploy
 
