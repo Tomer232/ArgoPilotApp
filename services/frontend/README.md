@@ -45,6 +45,12 @@ npm audit --omit=dev --audit-level=high   # known vulnerabilities in production 
 | `/plots/{id}?start_pct=37.5&trigger_pct=60&start=05:30&view=chart` | The same, with the grower's choices: soil level today (0-100), trigger (1-99), watering start time (HH:MM, default 06:00; "Now" sets the current time), and `view=chart` for the chart (default: table) |
 | `/farms`, `/plots`, `/crops`, `/soils`, `/emitters` | Read-only tables from the registry, linked from the sidebar with row counts; a plot row opens its page (Y20, not in the spec) |
 
+**Plot photo.** Under the plan, a "Photo" panel shows the plot's photo with a "Replace photo" button, or "No photo of this plot yet." with "Upload photo". The browser never calls the registry:
+
+- **Upload:** the file input takes JPEG, PNG or WebP. The browser checks type and size (5 MB, `src/lib/photo.ts`) before sending, then a Server Action (`src/app/plots/[id]/actions.ts`) sends it to `POST /v1/plots/{id}/photo` (`uploadPlotPhoto` in `src/lib/registry.ts`) and refreshes the page. `next.config.ts` raises `experimental.serverActions.bodySizeLimit` to `6mb` (default 1 MB). While it runs the button says "Uploading..." and is disabled. Errors: 422 shows the registry's own text, 409 "Another upload finished first, try again.", 503 "Photo storage is unavailable, try again later.", anything else "Could not upload the photo."
+- **Display:** `src/app/plots/[id]/photo/route.ts` fetches `GET /v1/plots/{id}/photo` on the server and streams it with `Cache-Control: no-store`; 404 (unknown plot or no photo) stays 404. The page asks the same route's registry call once, without reading the bytes, to choose between photo and "no photo". After an upload the image address gets `?v=<upload time>`, so the new photo is loaded. If the registry can't answer or the image fails to load, the panel says "Photo unavailable." The plan renders whatever the photo does (its own Suspense).
+- `src/proxy.ts`'s matcher `/plots/:id` does not match `/plots/{id}/photo`, so the route handler answers it itself.
+
 What the pages do when something goes wrong:
 
 - **Unknown plot:** `src/proxy.ts` asks the registry before the page renders. A 404 from the registry gives the "Not found" page (`src/app/not-found.tsx`) with HTTP 404, in `next dev` and in the production build (O116). Any other answer lets the page render and handle it.
@@ -63,7 +69,10 @@ What the pages do when something goes wrong:
 | `src/proxy.ts` | The unknown-plot check before `/plots/{id}` renders |
 | `src/components/` | One file per part of the page (`today-recommendation`, `soil-column`, `week-plan`, `timeline-bar`, `run-list`, `plan-chart`, `plan-controls` with the pickers, the Table/Chart switch and the "Updating" spinner, ...), the navigation (`app-nav`, `mobile-nav`, `plot-switcher`) and the shared `panel`, `pill`, `page-header`, `simple-table` |
 | `src/components/ui/` | shadcn/ui components (`button`, `card`, `alert`, `badge`, `input`, `table`, `select`, `sheet`, `separator`, `chart`), added with `npx shadcn add`; `chart` brings `recharts` |
-| `src/lib/http.ts` | The only code that sends requests: `getJson` never throws, it returns the data or a Problem that names the service |
+| `src/lib/http.ts` | The only code that sends requests: `getJson` and `postForm` never throw, they return the data or a Problem that names the service; `getStream` passes a body (the photo) on as it is |
+| `src/lib/photo.ts` | The photo's file check, its address and the upload error messages |
+| `src/app/plots/[id]/actions.ts`, `photo/route.ts` | The photo upload (Server Action) and the photo itself (route handler) |
+| `src/components/plot-photo.tsx`, `photo-card.tsx` | The Photo panel: the server half asks whether there is a photo, the client half shows it and uploads |
 | `src/lib/registry.ts`, `planner.ts`, `health.ts` | One function per service call, with the answer's types |
 | `src/lib/config.ts` | Reads and checks the settings |
 | `src/lib/format.ts`, `timeline.ts`, `plan-query.ts`, `soil-feel.ts` | Display helpers, the timeline's windows and notes, the address with the grower's choices, the soil-feel rows per soil |
