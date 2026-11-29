@@ -20,12 +20,13 @@ Only the frontend (3000) is reachable from the internet. The registry listens on
 
 | | |
 | --- | --- |
-| Instance | `i-02119bbbf95e78e0c` (`agropilot-dev-registry`), t3.medium, Ubuntu 24.04 |
-| Security group | `agropilot-dev-registry-sg`: 22 from my laptop IP only (Y32), 3000 and ICMP from anywhere; 8000 is not open (the registry listens on 127.0.0.1) |
-| App URL | `http://<public-ip>:3000` (the IP changes on every stop/start, O115) |
+| Instance | `i-0827dc4fd2b9baf72` (`agropilot-dev-tomer-k`), t3.medium, 20 GB gp3, Ubuntu 24.04, IAM role `tomer-k-agropilot-registry` (S3 photos, no keys on the instance). Replaced `i-02119bbbf95e78e0c` on 2026-11-29 (O155) |
+| Security group | `agropilot-dev-registry-sg`: 22 from my laptop IP only, 3000 and ICMP from anywhere; 8000 is not open (the registry listens on 127.0.0.1, O154) |
+| App URL | `http://52.73.120.88:3000`, the Elastic IP (O153), the same after every stop/start |
+| Photos | S3 bucket `tomer-k-agropilot-photos` (us-east-1, Block Public Access on); keys `{farm_id}/{plot_id}/photo` |
 | Registry API | on the server only: `http://127.0.0.1:8000/v1/...`; from the laptop through `ssh -L 8000:127.0.0.1:8000`, docs at `/docs` |
 | Database | container `agropilot-postgres`, image `postgres:17.12` (pinned in `setup.sh`), named volume `agropilot-pgdata`, port 5432 on 127.0.0.1 only; its settings in `/opt/agropilot/postgres.env` (mode 600, root) |
-| Code | `/opt/agropilot/app`, a clone of `main`, owned by `agropilot` |
+| Code | `/opt/agropilot/app`, a clone reset to the deployed commit, owned by `agropilot` |
 | Service account | `agropilot`: system user, no login shell, home `/opt/agropilot` (Y31) |
 | Units | `deploy/systemd/agropilot-{registry,weather,planner,frontend}.service` |
 | Settings | each service's `.env` (frontend `.env.local`), mode 600, from `.env.example`; the registry's has the generated database password (A69), `AWS_S3_BUCKET` and `AWS_REGION`, and no access key |
