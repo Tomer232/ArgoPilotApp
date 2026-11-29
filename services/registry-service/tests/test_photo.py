@@ -122,6 +122,17 @@ def test_every_allowed_type_is_accepted(client, s3, content_type):
     assert client.get(PHOTO_URL).headers["content-type"] == content_type
 
 
+@pytest.mark.parametrize("declared", ["IMAGE/PNG", "Image/Png", "image/PNG"])
+def test_media_type_ignores_case_and_is_stored_lowercase(client, s3, declared):
+    """Media types ignore case (QA-9): accepted, and stored and served as image/png."""
+    response = upload(client, PNG, declared)
+    assert response.status_code == 201
+    assert response.json()["content_type"] == "image/png"
+    assert s3.get_object(Bucket=BUCKET, Key=NORTH_KEY)["ContentType"] == "image/png"
+    assert stored_rows() == [{"plot_id": NORTH_BLOCK, "key": NORTH_KEY, "content_type": "image/png"}]
+    assert client.get(PHOTO_URL).headers["content-type"] == "image/png"
+
+
 def test_exactly_5_mb_is_accepted(client, s3):
     """The limit itself is allowed: 5 * 1024 * 1024 bytes."""
     data = JPEG + b"x" * (photos.MAX_BYTES - len(JPEG))
@@ -289,10 +300,10 @@ def test_over_5_mb_stops_reading_early(client, s3, monkeypatch):
 
     original = photos.read_photo
 
-    def counting_read_photo(upload_file):
+    def counting_read_photo(upload_file, content_type):
         """Swap in the counting file, then run the real check."""
         upload_file.file = CountingFile(upload_file.file)
-        return original(upload_file)
+        return original(upload_file, content_type)
 
     monkeypatch.setattr(photos, "read_photo", counting_read_photo)
     assert_problem(upload(client, JPEG + b"x" * (20 * 1024 * 1024)), 422, "VALIDATION")

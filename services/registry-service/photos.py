@@ -58,15 +58,22 @@ def s3_client():
     return boto3.client("s3", region_name=settings.aws_region, config=S3_CONFIG)
 
 
-def read_photo(upload: UploadFile) -> bytes:
-    """The uploaded bytes, or 422 if the type is not allowed, the file is empty or over 5 MB,
-    or its first bytes are not those of the declared type.
+def photo_type(upload: UploadFile) -> str:
+    """The declared media type in lowercase, or 422 if it is not one of ALLOWED_TYPES.
+    Media types ignore case (RFC 9110), so IMAGE/JPEG is image/jpeg (QA-9)."""
+    content_type = (upload.content_type or "").lower()
+    if content_type not in ALLOWED_TYPES:
+        raise ValidationFailedError("file: must be image/jpeg, image/png or image/webp")
+    return content_type
+
+
+def read_photo(upload: UploadFile, content_type: str) -> bytes:
+    """The uploaded bytes, or 422 if the file is empty or over 5 MB, or its first bytes
+    are not those of `content_type` (the checked type from photo_type).
 
     Read in chunks and stop as soon as the file is too big, so a huge upload is
     never held in memory in full.
     """
-    if upload.content_type not in ALLOWED_TYPES:
-        raise ValidationFailedError("file: must be image/jpeg, image/png or image/webp")
     data = bytearray()
     while chunk := upload.file.read(CHUNK_BYTES):
         data += chunk
@@ -74,8 +81,8 @@ def read_photo(upload: UploadFile) -> bytes:
             raise ValidationFailedError("file: must be at most 5 MB")
     if not data:
         raise ValidationFailedError("file: must not be empty")
-    if not matches_type(data, upload.content_type):
-        raise ValidationFailedError(f"file: the content is not a {TYPE_NAMES[upload.content_type]} image")
+    if not matches_type(data, content_type):
+        raise ValidationFailedError(f"file: the content is not a {TYPE_NAMES[content_type]} image")
     return bytes(data)
 
 
@@ -121,10 +128,11 @@ def get_from_s3(key: str) -> bytes:
 def upload_photo(plot_id: str, file: UploadFile):
     """Store the plot's photo under {farm_id}/{plot_id}/photo, replacing any earlier one."""
     plot_id = parse_id(plot_id, "plot")
-    data = read_photo(file)
+    content_type = photo_type(file)
+    data = read_photo(file, content_type)
     with connect() as conn:
         plot = lock_plot(conn, plot_id)
-        photo = {"plot_id": plot_id, "key": f"{plot['farm_id']}/{plot_id}/photo", "content_type": file.content_type}
+        photo = {"plot_id": plot_id, "key": f"{plot['farm_id']}/{plot_id}/photo", "content_type": content_type}
         put_in_s3(photo["key"], data, photo["content_type"])  # a 503 here ends the transaction, nothing written
         conn.execute(delete(plot_photos).where(plot_photos.c.plot_id == plot_id))
         conn.execute(insert(plot_photos).values(photo))

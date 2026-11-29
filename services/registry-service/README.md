@@ -51,7 +51,7 @@ It is all or nothing, in one transaction. If any of the six tables already exist
 
 | Route | What it does |
 | --- | --- |
-| `POST /v1/plots/{id}/photo` | multipart field `file` (`image/jpeg`, `image/png` or `image/webp`, 1 byte to 5 MB). Writes the bytes to S3 under `{farm_id}/{plot_id}/photo`, then the key and type to the `plot_photos` table. `201` with `plot_id`, `key`, `content_type`. A second upload overwrites both. |
+| `POST /v1/plots/{id}/photo` | multipart field `file` (`image/jpeg`, `image/png` or `image/webp` in any case, stored lowercase; 1 byte to 5 MB). Writes the bytes to S3 under `{farm_id}/{plot_id}/photo`, then the key and type to the `plot_photos` table. `201` with `plot_id`, `key`, `content_type`. A second upload overwrites both. |
 | `GET /v1/plots/{id}/photo` | the bytes, with the stored content type and `Cache-Control: no-store` |
 
 Unknown plot or no photo yet: 404 `NOT_FOUND`. Missing field, empty file, other type, over 5 MB, or first bytes that are not a JPEG, PNG or WebP signature matching the declared type: 422 `VALIDATION`, and S3 is not called. Any boto3 error (no bucket, S3 unreachable, no credentials): 503 `UNAVAILABLE`, logged, and the stored row is unchanged. The plot JSON has no photo fields. Deleting a plot deletes its row; the S3 object stays. Each upload is one transaction that locks the plot (`FOR UPDATE`), writes to S3, then writes the row: uploads to one plot run one after another (the second waits, never a 409), and a change or delete of that plot waits for the upload to finish.
