@@ -160,3 +160,10 @@ Each entry: what it is, why we made it, where it lives, and how to run it.
 - **Why:** the owner decides every step before it is built (AGENTS.md "How we work").
 - **Where:** `docs/superpowers/specs/2026-11-29-p3-design.md`, `docs/superpowers/plans/2026-11-29-p3.md`.
 - **Run:** nothing to run; read them.
+
+## Small P3 additions (found by the requirements check)
+
+- **What:** the registry's `GET /v1/plots/{id}/photo` answers with `Cache-Control: no-store`; the deploy also waits for `/v1/farms` (proves the database), not only `/health`; the Playwright test also checks the empty Photo panel; the audit gates have their own unit tests, run in CI; the coverage table goes to the GitHub job summary (`--cov-report=markdown-append`).
+- **Why:** a replaced photo must not come from a cache; `/health` answers without the database; the panel is on the grower's path; a gate that is never tested could pass a critical finding; the coverage number is read on the run page, not in the log.
+- **Where:** `services/registry-service/photos.py`, `deploy/update.sh`, `services/frontend/tests/grower-path.spec.ts`, `ci/audit/test_uv_audit_gate.py`, `ci/audit/npm_audit_gate.test.mjs`, `.github/workflows/*-service.yaml`.
+- **Run:** part of CI and of every deploy.
