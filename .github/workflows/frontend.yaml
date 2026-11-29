@@ -90,7 +90,7 @@ jobs:
 
       - name: Gate unit tests
         working-directory: .
-        run: node --test ci/audit/
+        run: node --test ci/audit/npm_audit_gate.test.mjs
 
   # The grower's path in a real browser, against the whole system started by playwright.config.ts:
   # registry on a fresh SQLite file, weather on a fake Open-Meteo, planner, and the production build.
