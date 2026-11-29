@@ -1,0 +1,53 @@
+{
+  "schema": {
+    "version": "preview"
+  },
+  "summary": {
+    "audited_packages": 11,
+    "vulnerabilities": 2,
+    "adverse_statuses": 0
+  },
+  "vulnerabilities": [
+    {
+      "dependency": {
+        "name": "cryptography",
+        "version": "41.0.7"
+      },
+      "id": "GHSA-3ww4-gg4f-jr7f",
+      "display_id": "PYSEC-2026-1283",
+      "aliases": [
+        "CVE-2023-50782",
+        "PYSEC-2026-1283"
+      ],
+      "summary": "Python Cryptography package vulnerable to Bleichenbacher timing oracle attack",
+      "description": "A flaw was found in the python-cryptography package. This issue may allow a remote attacker to decrypt captured messages in TLS servers that use RSA key exchanges, which may lead to exposure of confidential or sensitive data.",
+      "link": "https://nvd.nist.gov/vuln/detail/CVE-2023-50782",
+      "fix_versions": [
+        "42.0.0"
+      ],
+      "published": "2024-02-05T21:30:31Z",
+      "modified": "2026-09-10T03:50:05.279171645Z"
+    },
+    {
+      "dependency": {
+        "name": "pyyaml",
+        "version": "5.3.1"
+      },
+      "id": "GHSA-8q59-q68h-6hv4",
+      "display_id": "PYSEC-2021-142",
+      "aliases": [
+        "CVE-2020-14343",
+        "PYSEC-2021-142"
+      ],
+      "summary": "Improper Input Validation in PyYAML",
+      "description": "A vulnerability was discovered in the PyYAML library in versions before 5.4, where it is susceptible to arbitrary code execution when it processes untrusted YAML files through the full_load method or with the FullLoader loader. Applications that use the library to process untrusted input may be vuln",
+      "link": "https://nvd.nist.gov/vuln/detail/CVE-2020-14343",
+      "fix_versions": [
+        "5.4"
+      ],
+      "published": "2021-03-25T21:26:26Z",
+      "modified": "2026-02-04T03:33:10.792778Z"
+    }
+  ],
+  "adverse_statuses": []
+}
