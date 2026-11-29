@@ -1,7 +1,9 @@
 """Plot photos: one per plot, stored in S3. The database keeps only its key and content type.
 
-The bytes go to S3 first and the row is written after, so if S3 fails (503) the
-stored row still points at the previous photo, or there is no row at all.
+One transaction per upload: it locks the plot (FOR UPDATE), puts the bytes in S3, then
+writes the row. So uploads to one plot run one after another, and the photo in S3 is
+always the one the row describes. If S3 fails (503) nothing was written to the database:
+the stored row still describes the previous photo, or there is no row at all.
 """
 
 import logging
@@ -10,11 +12,10 @@ import boto3
 from botocore.exceptions import BotoCoreError, ClientError
 from fastapi import APIRouter, Response, UploadFile
 from sqlalchemy import Connection, delete, insert, select
-from sqlalchemy.exc import IntegrityError
 
 from config import settings
 from db import connect
-from errors import ConflictError, NotFoundError, UnavailableError, ValidationFailedError
+from errors import NotFoundError, UnavailableError, ValidationFailedError
 from models import PlotPhoto, parse_id
 from plots import find_plot
 from tables import plot_photos, plots
@@ -22,20 +23,23 @@ from tables import plot_photos, plots
 ALLOWED_TYPES = {"image/jpeg", "image/png", "image/webp"}
 MAX_BYTES = 5 * 1024 * 1024  # 5 MB
 CHUNK_BYTES = 64 * 1024
-UPLOAD_RACE = "Another upload for this plot finished first, try again"
 
 logger = logging.getLogger("registry")
 
 router = APIRouter()
 
 
-def lock_plot(conn: Connection, plot_id: str) -> None:
-    """404 if the plot is gone now (deleted during the upload); otherwise lock it (FOR SHARE)
-    until the row is written, so a concurrent plot delete waits, like check_references in plots.py.
-    SQLite ignores the lock; it is only for local work (O63)."""
-    query = select(plots.c.id).where(plots.c.id == plot_id).with_for_update(read=True)
-    if conn.execute(query).first() is None:
+def lock_plot(conn: Connection, plot_id: str) -> dict:
+    """The plot's id and farm_id, locked FOR UPDATE until the transaction ends, or 404.
+
+    An exclusive lock: a second upload, a change or a delete of this plot waits until our
+    photo is in S3 and its row is written. SQLite ignores the lock; it is only for local work (O63).
+    """
+    query = select(plots.c.id, plots.c.farm_id).where(plots.c.id == plot_id).with_for_update()
+    row = conn.execute(query).mappings().first()
+    if row is None:
         raise NotFoundError("Unknown plot")
+    return dict(row)
 
 
 def s3_client():
@@ -95,17 +99,11 @@ def upload_photo(plot_id: str, file: UploadFile):
     plot_id = parse_id(plot_id, "plot")
     data = read_photo(file)
     with connect() as conn:
-        plot = find_plot(conn, plot_id)
-    photo = {"plot_id": plot_id, "key": f"{plot['farm_id']}/{plot_id}/photo", "content_type": file.content_type}
-    put_in_s3(photo["key"], data, photo["content_type"])
-    with connect() as conn:
-        lock_plot(conn, plot_id)
+        plot = lock_plot(conn, plot_id)
+        photo = {"plot_id": plot_id, "key": f"{plot['farm_id']}/{plot_id}/photo", "content_type": file.content_type}
+        put_in_s3(photo["key"], data, photo["content_type"])  # a 503 here ends the transaction, nothing written
         conn.execute(delete(plot_photos).where(plot_photos.c.plot_id == plot_id))
-        try:
-            conn.execute(insert(plot_photos).values(photo))
-        except IntegrityError:
-            # The plot is locked, so this is UNIQUE (plot_id): a parallel first upload won.
-            raise ConflictError(UPLOAD_RACE) from None
+        conn.execute(insert(plot_photos).values(photo))
     return photo
 
 

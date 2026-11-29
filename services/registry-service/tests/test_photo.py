@@ -7,7 +7,7 @@ No test here can reach the real bucket: conftest gives the whole run fake creden
 import boto3
 import pytest
 from botocore.exceptions import EndpointConnectionError, NoCredentialsError
-from sqlalchemy import delete, false, insert, select
+from sqlalchemy import delete, select
 from sqlalchemy.exc import OperationalError
 
 import db
@@ -362,54 +362,36 @@ def test_bucket_not_set_still_gives_404_and_422_first(client, monkeypatch):
 # --- A plot that changes during an upload ------------------------------------
 
 
-def run_during_s3_put(monkeypatch, action) -> None:
-    """Do `action` right after the S3 put, before the row is written, like a parallel request."""
+def test_s3_is_written_before_the_row(client, s3, monkeypatch):
+    """While the new photo goes to S3 the stored row still describes the old one; the new
+    row is written only after the put succeeded."""
+    upload(client, JPEG, "image/jpeg")
     real_put = photos.put_in_s3
+    rows_during_put = []
 
-    def put_then_act(key, data, content_type):
-        """The real S3 put, then the other request's change."""
+    def put_and_look(key, data, content_type):
+        """The real S3 put, then a look at the table from another connection."""
         real_put(key, data, content_type)
-        action()
+        rows_during_put.extend(stored_rows())
 
-    monkeypatch.setattr(photos, "put_in_s3", put_then_act)
-
-
-def test_plot_deleted_during_upload_is_404(client, s3, monkeypatch):
-    """The plot is deleted while its photo goes to S3: 404, and no row is written."""
-
-    def delete_plot():
-        """Another request deletes the plot."""
-        with db.connect() as conn:
-            conn.execute(delete(plots).where(plots.c.id == NORTH_BLOCK))
-
-    run_during_s3_put(monkeypatch, delete_plot)
-    assert_problem(upload(client), 404, "NOT_FOUND")
-    assert stored_rows() == []
+    monkeypatch.setattr(photos, "put_in_s3", put_and_look)
+    assert upload(client, PNG, "image/png").status_code == 201
+    assert rows_during_put == [{"plot_id": NORTH_BLOCK, "key": NORTH_KEY, "content_type": "image/jpeg"}]
+    assert stored_rows() == [{"plot_id": NORTH_BLOCK, "key": NORTH_KEY, "content_type": "image/png"}]
 
 
-def test_parallel_first_upload_is_409(client, s3, monkeypatch):
-    """Two first uploads at once. On PostgreSQL our DELETE can't see the other upload's row
-    until it commits, and then our INSERT breaks UNIQUE (plot_id). Simulated: the other row is
-    committed during our S3 put, and our DELETE is made to miss it, like that snapshot. 409,
-    and the winner's row stays."""
-    winner = {"plot_id": NORTH_BLOCK, "key": NORTH_KEY, "content_type": "image/webp"}
-
-    def other_upload_commits():
-        """The other request writes its row first."""
-        with db.connect() as conn:
-            conn.execute(insert(plot_photos).values(winner))
-
-    run_during_s3_put(monkeypatch, other_upload_commits)
-    monkeypatch.setattr(photos, "delete", lambda table: delete(table).where(false()))
-    body = assert_problem(upload(client), 409, "CONFLICT")
-    assert body["detail"] == photos.UPLOAD_RACE
-    assert stored_rows() == [winner]
+def test_lock_plot_returns_the_plot_or_404(client):
+    """lock_plot gives the id and farm_id (for the key), and 404 for an unknown plot."""
+    with db.connect() as conn:
+        assert photos.lock_plot(conn, NORTH_BLOCK) == {"id": NORTH_BLOCK, "farm_id": DEMO_FARM}
+        with pytest.raises(photos.NotFoundError):
+            photos.lock_plot(conn, UNKNOWN_ID)
 
 
 @postgres_only
-def test_photo_write_locks_its_plot(client):
-    """Once an upload has locked its plot (lock_plot, FOR SHARE), deleting that plot must wait
-    until the photo row is written, like test_plot_write_locks_its_farm (O63)."""
+def test_photo_upload_locks_its_plot(client):
+    """Once an upload has locked its plot (lock_plot), deleting that plot must wait until the
+    photo is in S3 and its row is written, like test_plot_write_locks_its_farm (O63)."""
     with db.engine.connect() as writer, db.engine.connect() as deleter:
         photos.lock_plot(writer, NORTH_BLOCK)  # the upload's transaction stays open
         deleter.exec_driver_sql("SET lock_timeout = '200ms'")
@@ -419,13 +401,26 @@ def test_photo_write_locks_its_plot(client):
 
 
 @postgres_only
-def test_photo_lock_lets_a_parallel_upload_lock_too(client):
-    """FOR SHARE, not FOR UPDATE: a second upload of the same plot can take the lock at the same
-    time (it then meets UNIQUE (plot_id), the 409 above), so uploads never wait on each other."""
+def test_second_upload_waits_for_the_first(client):
+    """FOR UPDATE, not FOR SHARE: a second upload of the same plot can't take the lock while
+    the first holds it, so uploads to one plot run one after another (QA-1)."""
     with db.engine.connect() as first, db.engine.connect() as second:
         photos.lock_plot(first, NORTH_BLOCK)
         second.exec_driver_sql("SET lock_timeout = '200ms'")
-        photos.lock_plot(second, NORTH_BLOCK)  # would raise OperationalError if it had to wait
+        with pytest.raises(OperationalError, match="lock"):
+            photos.lock_plot(second, NORTH_BLOCK)
+        first.rollback()
+        second.rollback()
+
+
+@postgres_only
+def test_upload_to_another_plot_does_not_wait(client):
+    """The lock is on one plot row: an upload to another plot goes ahead at the same time."""
+    other = "d9a4e2c1-5e3f-4b6a-9c33-2e7f4a803003"  # East block
+    with db.engine.connect() as first, db.engine.connect() as second:
+        photos.lock_plot(first, NORTH_BLOCK)
+        second.exec_driver_sql("SET lock_timeout = '200ms'")
+        assert photos.lock_plot(second, other)["id"] == other
         first.rollback()
         second.rollback()
 
