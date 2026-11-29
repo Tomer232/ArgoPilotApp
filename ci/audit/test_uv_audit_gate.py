@@ -78,3 +78,77 @@ def test_osv_without_severity_or_alias_raises(monkeypatch):
     except LookupError:
         return
     raise AssertionError("expected LookupError")
+
+
+def test_critical_boundary():
+    """9.0 is critical, 8.9 is not; the label counts in any case; nothing at all is not critical."""
+    assert gate.is_critical(None, 9.0) is True
+    assert gate.is_critical("high", 8.9) is False
+    assert gate.is_critical("CRITICAL", None) is True
+    assert gate.is_critical(None, None) is False
+
+
+def test_github_severity_takes_the_highest_score(monkeypatch):
+    """The highest of `cvss` and every `cvss_severities` entry wins; empty entries are skipped."""
+    advisory = {"severity": "high", "cvss": {"score": 7.5}, "cvss_severities": {"v3": {"score": 9.8}, "v4": None}}
+    monkeypatch.setattr(gate, "fetch_json", lambda url: advisory)
+    assert gate.github_severity("GHSA-abcd") == ("high", 9.8)
+
+
+def test_github_severity_with_no_scores(monkeypatch):
+    """An advisory with no score at all gives its label and None."""
+    monkeypatch.setattr(gate, "fetch_json", lambda url: {"severity": "moderate", "cvss": None})
+    assert gate.github_severity("GHSA-abcd") == ("moderate", None)
+
+
+def test_osv_label_is_used(monkeypatch):
+    """A non-GHSA id with no GHSA alias is looked up on OSV, and OSV's own label is used."""
+    asked = []
+
+    def osv(url):
+        """Answer like OSV, and remember the URL."""
+        asked.append(url)
+        return {"database_specific": {"severity": "CRITICAL"}}
+
+    monkeypatch.setattr(gate, "fetch_json", osv)
+    assert gate.look_up({"id": "PYSEC-1", "aliases": ["CVE-1"]}) == ("CRITICAL", None)
+    assert asked == [gate.OSV_URL + "PYSEC-1"]
+
+
+def test_adverse_status_is_printed_and_never_fails(tmp_path, capsys):
+    """A yanked package is shown in the log, but alone it passes."""
+    report = {"vulnerabilities": [], "adverse_statuses": [{"name": "pkg", "status": "yanked", "reason": None}]}
+    path = tmp_path / "report.json"
+    path.write_text(json.dumps(report))
+    assert gate.run(path, stub_lookup) == 0
+    assert "pkg is yanked (no reason)" in capsys.readouterr().out
+
+
+def test_token_is_sent_to_github_only(monkeypatch):
+    """GITHUB_TOKEN goes with GitHub lookups, never to OSV."""
+    sent = {}
+
+    class FakeAnswer:
+        """A urlopen answer holding `{}`."""
+
+        def __enter__(self):
+            """Act as the open response."""
+            return self
+
+        def __exit__(self, *args):
+            """Nothing to close."""
+
+        def read(self):
+            """The body."""
+            return b"{}"
+
+    def fake_urlopen(request, timeout):
+        """Remember the Authorization header for each URL."""
+        sent[request.full_url] = request.get_header("Authorization")
+        return FakeAnswer()
+
+    monkeypatch.setenv("GITHUB_TOKEN", "t0ken")
+    monkeypatch.setattr(gate.urllib.request, "urlopen", fake_urlopen)
+    gate.fetch_json(gate.GITHUB_ADVISORY_URL + "GHSA-abcd")
+    gate.fetch_json(gate.OSV_URL + "PYSEC-1")
+    assert sent == {gate.GITHUB_ADVISORY_URL + "GHSA-abcd": "Bearer t0ken", gate.OSV_URL + "PYSEC-1": None}

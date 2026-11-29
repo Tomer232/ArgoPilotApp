@@ -8,6 +8,7 @@ import {
   listFarms,
   listPlots,
   listSoils,
+  UPLOAD_TIMEOUT_SECONDS,
   uploadPlotPhoto,
 } from "./registry";
 
@@ -93,5 +94,55 @@ describe("fetchPlotPhoto", () => {
     const answer = await fetchPlotPhoto("p");
     expect(answer.status).toBe(503);
     expect(answer.headers.get("Cache-Control")).toBe("no-store");
+  });
+});
+
+describe("photo timeouts and contract", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it("gives an upload the 20 s upload timeout, not the 2 s registry one", async () => {
+    const timeout = vi.spyOn(AbortSignal, "timeout");
+    fetchMock.mockResolvedValue(new Response("{}", { status: 201 }));
+    await uploadPlotPhoto("p", new Blob(["x"], { type: "image/png" }));
+    expect(UPLOAD_TIMEOUT_SECONDS).toBe(20);
+    expect(timeout).toHaveBeenCalledWith(20_000);
+  });
+
+  it("keeps the file's type in the form, so the registry can check it", async () => {
+    fetchMock.mockResolvedValue(new Response("{}", { status: 201 }));
+    await uploadPlotPhoto("p", new Blob(["x"], { type: "image/webp" }));
+    const sent = (fetchMock.mock.calls[0][1].body as FormData).get("file") as Blob;
+    expect(sent.type).toBe("image/webp");
+  });
+
+  it("passes the registry's 503 problem on to the caller", async () => {
+    const problem = '{"detail":"Photo storage unavailable","code":"UNAVAILABLE"}';
+    fetchMock.mockResolvedValue(new Response(problem, { status: 503 }));
+    const result = await uploadPlotPhoto("p", new Blob(["x"]));
+    expect(result).toEqual({
+      ok: false,
+      problem: { status: 503, code: "UNAVAILABLE", detail: "Photo storage unavailable" },
+    });
+  });
+
+  it("asks the registry for the photo with no query (the registry 422s the page's ?v=)", async () => {
+    fetchMock.mockResolvedValue(new Response("x", { status: 200 }));
+    await fetchPlotPhoto("p");
+    expect(fetchMock.mock.calls[0][0]).toBe("http://registry/v1/plots/p/photo");
+  });
+
+  it("answers 503 when the registry hangs past the 2 s registry timeout", async () => {
+    vi.useFakeTimers();
+    // A fetch that never answers, except by failing when it is aborted.
+    fetchMock.mockImplementation(
+      (_url: string, init: RequestInit) =>
+        new Promise((_resolve, reject) => init.signal?.addEventListener("abort", () => reject(new Error("aborted")))),
+    );
+    const pending = fetchPlotPhoto("p");
+    await vi.advanceTimersByTimeAsync(2000);
+    expect((await pending).status).toBe(503);
   });
 });

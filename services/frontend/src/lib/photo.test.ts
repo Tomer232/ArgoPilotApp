@@ -4,6 +4,7 @@ import {
   checkPhotoFile,
   EMPTY_FILE,
   PHOTO_MAX_BYTES,
+  PHOTO_TYPES,
   photoAddress,
   STORAGE_DOWN,
   TOO_BIG,
@@ -37,12 +38,35 @@ describe("checkPhotoFile", () => {
   it("refuses an empty file", () => {
     expect(checkPhotoFile({ type: "image/jpeg", size: 0 })).toBe(EMPTY_FILE);
   });
+
+  it("names the type first when a file is both the wrong type and too big", () => {
+    expect(checkPhotoFile({ type: "image/gif", size: PHOTO_MAX_BYTES + 1 })).toBe(WRONG_TYPE);
+  });
+
+  it.each(["IMAGE/JPEG", "image/jpeg; charset=binary", " image/png"])(
+    "refuses %j, like the registry's exact type check",
+    (type) => {
+      expect(checkPhotoFile({ type, size: 1000 })).toBe(WRONG_TYPE);
+    },
+  );
+});
+
+describe("the same rules as the registry", () => {
+  it("allows the registry's three types and its 5 MB limit (photos.py)", () => {
+    expect(PHOTO_TYPES).toEqual(["image/jpeg", "image/png", "image/webp"]);
+    expect(PHOTO_MAX_BYTES).toBe(5 * 1024 * 1024);
+  });
 });
 
 describe("uploadErrorMessage", () => {
   it("shows the registry's own text for 422, as a sentence", () => {
     const problem = { status: 422, code: "VALIDATION", detail: "file: must be at most 5 MB" };
     expect(uploadErrorMessage(problem)).toBe("file: must be at most 5 MB.");
+  });
+
+  it("does not add a second full stop to a 422 text that has one", () => {
+    const problem = { status: 422, code: "VALIDATION", detail: "file: must not be empty." };
+    expect(uploadErrorMessage(problem)).toBe("file: must not be empty.");
   });
 
   it.each([

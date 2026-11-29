@@ -8,10 +8,20 @@ import boto3
 import pytest
 from botocore.exceptions import EndpointConnectionError, NoCredentialsError
 from sqlalchemy import delete, false, insert, select
+from sqlalchemy.exc import OperationalError
 
 import db
 import photos
-from helpers import DEMO_FARM, EAST_FARM, NORTH_BLOCK, UNKNOWN_ID, assert_problem
+from helpers import (
+    DEMO_FARM,
+    EAST_FARM,
+    NORTH_BLOCK,
+    UNKNOWN_ID,
+    assert_problem,
+    postgres_only,
+    sqlite_only,
+    use_database,
+)
 from tables import plot_photos, plots
 
 BUCKET = "test-photos"  # the AWS_S3_BUCKET conftest sets
@@ -147,6 +157,13 @@ def test_deleting_the_plot_deletes_the_row(client, s3):
     assert bucket_keys(s3) == [NORTH_KEY]
 
 
+def test_a_photo_belongs_to_its_plot_only(client, s3):
+    """A photo uploaded for North block is not served for any other plot."""
+    upload(client)
+    other = next(p for p in client.get("/v1/plots").json() if p["id"] != NORTH_BLOCK)
+    assert_problem(client.get(f"/v1/plots/{other['id']}/photo"), 404, "NOT_FOUND")
+
+
 # --- 404 ---------------------------------------------------------------------
 
 
@@ -250,7 +267,30 @@ def test_over_5_mb_stops_reading_early(client, s3, monkeypatch):
     assert sum(sizes) <= photos.MAX_BYTES + photos.CHUNK_BYTES
 
 
+@pytest.mark.parametrize("method", ["GET", "POST"])
+def test_unknown_query_parameter_is_422(client, s3, method):
+    """The photo URL takes no query parameters (main.py's global check), so the frontend's
+    `?v=` cache-buster must never be passed on to the registry."""
+    files = {"file": ("north.jpg", JPEG, "image/jpeg")} if method == "POST" else None
+    body = assert_problem(client.request(method, f"{PHOTO_URL}?v=1", files=files), 422, "VALIDATION")
+    assert body["detail"] == "Unknown query parameter: v"
+    assert bucket_keys(s3) == []
+
+
 # --- 503 ---------------------------------------------------------------------
+
+
+@sqlite_only
+@pytest.mark.parametrize("method", ["GET", "POST"])
+def test_database_gone_is_503_and_s3_untouched(client, s3, monkeypatch, tmp_path, method):
+    """The database can't be opened (mode=rw on a missing file): 503 with Retry-After, and an
+    upload never reaches S3, because the plot is looked up before the put."""
+    use_database(monkeypatch, f"sqlite:///{tmp_path / 'missing.db'}")
+    files = {"file": ("north.jpg", JPEG, "image/jpeg")} if method == "POST" else None
+    response = client.request(method, PHOTO_URL, files=files)
+    assert_problem(response, 503, "UNAVAILABLE")
+    assert response.headers["retry-after"] == "5"
+    assert bucket_keys(s3) == []
 
 
 def test_bucket_missing_is_503_and_logged(client, caplog):
@@ -364,6 +404,30 @@ def test_parallel_first_upload_is_409(client, s3, monkeypatch):
     body = assert_problem(upload(client), 409, "CONFLICT")
     assert body["detail"] == photos.UPLOAD_RACE
     assert stored_rows() == [winner]
+
+
+@postgres_only
+def test_photo_write_locks_its_plot(client):
+    """Once an upload has locked its plot (lock_plot, FOR SHARE), deleting that plot must wait
+    until the photo row is written, like test_plot_write_locks_its_farm (O63)."""
+    with db.engine.connect() as writer, db.engine.connect() as deleter:
+        photos.lock_plot(writer, NORTH_BLOCK)  # the upload's transaction stays open
+        deleter.exec_driver_sql("SET lock_timeout = '200ms'")
+        with pytest.raises(OperationalError, match="lock"):
+            deleter.execute(delete(plots).where(plots.c.id == NORTH_BLOCK))
+        writer.rollback()
+
+
+@postgres_only
+def test_photo_lock_lets_a_parallel_upload_lock_too(client):
+    """FOR SHARE, not FOR UPDATE: a second upload of the same plot can take the lock at the same
+    time (it then meets UNIQUE (plot_id), the 409 above), so uploads never wait on each other."""
+    with db.engine.connect() as first, db.engine.connect() as second:
+        photos.lock_plot(first, NORTH_BLOCK)
+        second.exec_driver_sql("SET lock_timeout = '200ms'")
+        photos.lock_plot(second, NORTH_BLOCK)  # would raise OperationalError if it had to wait
+        first.rollback()
+        second.rollback()
 
 
 # --- Other methods -----------------------------------------------------------
