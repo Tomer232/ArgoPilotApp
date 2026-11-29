@@ -139,19 +139,6 @@ SQL
   } | docker exec -i "$PG_CONTAINER" psql -X -q -v ON_ERROR_STOP=1 -U postgres -d postgres
 }
 
-# Fill the empty registry database with the demo rows; leave a database that has tables alone.
-seed_if_empty() {
-  local tables
-  tables="$(docker exec "$PG_CONTAINER" psql -X -tA -U postgres -d registry \
-    -c "SELECT count(*) FROM information_schema.tables WHERE table_schema = 'public'")"
-  [ "$tables" = "0" ] || return 0
-  as_agropilot sh -c "cd $APP/services/registry-service && uv sync --frozen --no-dev -q"
-  # The URL goes through the environment (sudo keeps only this name), not a command line.
-  export DATABASE_URL="postgresql+psycopg://registry:$DB_PASSWORD@127.0.0.1:5432/registry"
-  sudo -u agropilot -H --preserve-env=DATABASE_URL sh -c \
-    "cd $APP/services/registry-service && .venv/bin/python seed.py"
-}
-
 [ -n "${DB_PASSWORD:-}" ] || { echo "DB_PASSWORD is not set."; exit 1; }
 
 install_packages
@@ -163,5 +150,4 @@ write_postgres_env
 start_postgres
 wait_for_postgres
 setup_database
-seed_if_empty
 echo "Setup done."

@@ -82,7 +82,7 @@ Names set in the repository settings (values are never written here):
 - **Roll back:** re-run an older successful `deploy` run (`gh run rerun <run id>`). Only commits that already contain this `update.sh` and `setup.sh` can be rolled back to, because the scripts come from the commit being deployed.
 - **Emergency, GitHub Actions down:** on the server, `sudo cp /opt/agropilot/app/deploy/setup.sh /opt/agropilot/app/deploy/update.sh /tmp/ && sudo sed -n 's#^DATABASE_URL=.*://[^:]*:\([^@]*\)@.*#\1#p' /opt/agropilot/app/services/registry-service/.env | sudo AWS_S3_BUCKET=<bucket> AWS_REGION=us-east-1 bash /tmp/update.sh <sha>` (the password never leaves the server; the scripts run from `/tmp` because `update.sh` resets the clone).
 
-`update.sh` stops at once if `AWS_S3_BUCKET` or `AWS_REGION` is missing. It resets the code to the commit, writes the four settings files from scratch, installs the locked dependencies, rebuilds the frontend, restarts the four units, waits until each answers 200 (up to about a minute; the registry on `/health` and `/v1/farms`, which proves the database) and checks that the live commit is the one it was given.
+`update.sh` stops at once if `AWS_S3_BUCKET` or `AWS_REGION` is missing. It resets the code to the commit, writes the four settings files from scratch, installs the locked dependencies, seeds an empty database, rebuilds the frontend, restarts the four units, waits until each answers 200 (up to about a minute; the registry on `/health` and `/v1/farms`, which proves the database) and checks that the live commit is the one it was given.
 
 ## PostgreSQL in Docker
 
@@ -91,8 +91,9 @@ Names set in the repository settings (values are never written here):
 - writes `/opt/agropilot/postgres.env` from scratch, with a new random password for the image's superuser `postgres` (used only when the volume is first filled; never used to log in);
 - creates the container if it is missing; if it runs a different image tag than the one pinned in `setup.sh`, stops and removes it and creates it again on the same volume, so the data stays; starts it if it is stopped;
 - waits (up to about 2 minutes) until `pg_isready` answers over TCP inside the container, or fails the deploy;
-- as `postgres` through `docker exec` (psql on stdin): creates the role `registry` and the database `registry` (owned by it) if missing, and sets the role's password to `DB_PASSWORD` on every run;
-- seeds the demo rows only if the database has no tables.
+- as `postgres` through `docker exec` (psql on stdin): creates the role `registry` and the database `registry` (owned by it) if missing, and sets the role's password to `DB_PASSWORD` on every run.
+
+Seeding is done by `update.sh`, not `setup.sh`: only after the code is on the run's commit and its packages are installed, and only if the database has no tables. A fresh clone is on `main`, so seeding earlier would create the schema of `main`, not of the commit being deployed (this happened on the first clean-instance run from `p3`: no `plot_photos` table).
 
 Roles: `registry` is a plain login role that owns its database, and is what the service connects with over 127.0.0.1:5432. It is not a superuser. The superuser `postgres` is reached only through `docker exec` on the instance.
 

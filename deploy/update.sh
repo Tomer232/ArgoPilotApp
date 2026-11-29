@@ -71,6 +71,20 @@ wait_for() {
   [ "$code" = "200" ]
 }
 
+# Fill the empty registry database with the demo rows; leave a database that has tables alone.
+# Runs after the code is on this run's commit and its packages are installed, so the schema
+# comes from the commit being deployed (a fresh clone is on main, which may be older).
+seed_if_empty() {
+  local tables
+  tables="$(docker exec agropilot-postgres psql -X -tA -U postgres -d registry \
+    -c "SELECT count(*) FROM information_schema.tables WHERE table_schema = 'public'")"
+  [ "$tables" = "0" ] || return 0
+  # The URL goes through the environment (sudo keeps only this name), not a command line.
+  export DATABASE_URL="postgresql+psycopg://registry:$DB_PASSWORD@127.0.0.1:5432/registry"
+  sudo -u agropilot -H --preserve-env=DATABASE_URL sh -c \
+    "cd $APP/services/registry-service && .venv/bin/python seed.py"
+}
+
 check_arguments "$@"
 SHA="$1"
 check_s3_settings
@@ -88,6 +102,7 @@ write_settings
 for service in registry-service weather-service planner-service; do
   as_agropilot "$APP/services/$service" uv sync --frozen --no-dev -q
 done
+seed_if_empty
 as_agropilot "$APP/services/frontend" "npm ci --no-audit --no-fund --loglevel=error && npm run build"
 
 install -m 644 -o root -g root "$APP"/deploy/systemd/agropilot-*.service /etc/systemd/system/
