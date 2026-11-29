@@ -206,22 +206,39 @@ def test_get_photo_before_any_upload_is_404_without_calling_s3(client, monkeypat
 # --- 422 ---------------------------------------------------------------------
 
 
-def test_missing_file_field_is_422(client, s3):
-    """No multipart field `file` at all."""
-    response = client.post(PHOTO_URL, files={"photo": ("north.jpg", JPEG, "image/jpeg")})
-    assert_problem(response, 422, "VALIDATION")
+FILE_FIELD = "file: send the photo as the multipart field `file`"
+
+
+@pytest.mark.parametrize(
+    "request_kwargs",
+    [
+        {"files": {"photo": ("north.jpg", JPEG, "image/jpeg")}},
+        {},
+        {"data": {"file": "hello"}},
+        {"files": {"file": (None, "hello")}},
+        {"content": b"abc", "headers": {"Content-Type": "multipart/form-data"}},
+        {"content": b"abc", "headers": {"Content-Type": "multipart/form-data; boundary=xyz"}},
+        {"json": {"file": "hello"}},
+    ],
+    ids=["wrong-field-name", "no-body", "form-text", "multipart-text", "no-boundary", "broken-multipart", "json"],
+)
+def test_missing_or_wrong_file_field_is_one_plain_422(client, s3, request_kwargs):
+    """However the `file` field is missing or wrong, one plain message with no framework
+    words in it (QA-7), and nothing is stored."""
+    body = assert_problem(client.post(PHOTO_URL, **request_kwargs), 422, "VALIDATION")
+    assert body["detail"] == FILE_FIELD
     assert bucket_keys(s3) == []
+    assert stored_rows() == []
 
 
-def test_no_body_is_422(client, s3):
-    """A POST with no body."""
-    assert_problem(client.post(PHOTO_URL), 422, "VALIDATION")
-
-
-def test_file_sent_as_plain_text_field_is_422(client, s3):
-    """`file` as a form value, not a file."""
-    assert_problem(client.post(PHOTO_URL, data={"file": "hello"}), 422, "VALIDATION")
-    assert bucket_keys(s3) == []
+def test_other_routes_keep_their_own_422_messages(client):
+    """The photo message is only for the photo routes: a bad plot body still names its fields,
+    and an unreadable JSON body still says so."""
+    body = assert_problem(client.post("/v1/plots", json={}), 422, "VALIDATION")
+    assert "file" not in body["detail"]
+    assert "name" in body["detail"]
+    response = client.post("/v1/plots", content=b"\xff", headers={"Content-Type": "application/json"})
+    assert assert_problem(response, 422, "VALIDATION")["detail"] == "body: could not be read as JSON"
 
 
 def test_empty_file_is_422_and_s3_untouched(client, s3):
