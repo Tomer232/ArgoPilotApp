@@ -29,6 +29,8 @@ PHOTO_URL = f"/v1/plots/{NORTH_BLOCK}/photo"
 NORTH_KEY = f"{DEMO_FARM}/{NORTH_BLOCK}/photo"
 JPEG = b"\xff\xd8\xff\xe0 a small fake jpeg"
 PNG = b"\x89PNG\r\n\x1a\n a small fake png"
+WEBP = b"RIFF\x20\x00\x00\x00WEBP a small fake webp"
+BY_TYPE = {"image/jpeg": JPEG, "image/png": PNG, "image/webp": WEBP}
 
 
 @pytest.fixture
@@ -112,15 +114,17 @@ def test_second_upload_overwrites_object_and_row(client, s3):
 @pytest.mark.parametrize("content_type", ["image/jpeg", "image/png", "image/webp"])
 def test_every_allowed_type_is_accepted(client, s3, content_type):
     """The three image types the spec allows, stored and served back with that type."""
-    assert upload(client, content_type=content_type).status_code == 201
-    assert s3.get_object(Bucket=BUCKET, Key=NORTH_KEY)["ContentType"] == content_type
+    assert upload(client, BY_TYPE[content_type], content_type).status_code == 201
+    stored = s3.get_object(Bucket=BUCKET, Key=NORTH_KEY)
+    assert stored["ContentType"] == content_type
+    assert stored["Body"].read() == BY_TYPE[content_type]
     assert stored_rows() == [{"plot_id": NORTH_BLOCK, "key": NORTH_KEY, "content_type": content_type}]
     assert client.get(PHOTO_URL).headers["content-type"] == content_type
 
 
 def test_exactly_5_mb_is_accepted(client, s3):
     """The limit itself is allowed: 5 * 1024 * 1024 bytes."""
-    data = b"x" * photos.MAX_BYTES
+    data = JPEG + b"x" * (photos.MAX_BYTES - len(JPEG))
     assert upload(client, data).status_code == 201
     assert s3.get_object(Bucket=BUCKET, Key=NORTH_KEY)["ContentLength"] == photos.MAX_BYTES
 
@@ -228,10 +232,38 @@ def test_other_content_type_is_422_and_s3_untouched(client, s3, content_type):
 
 def test_over_5_mb_is_422_and_s3_untouched(client, s3):
     """One byte over the limit."""
-    body = assert_problem(upload(client, b"x" * (photos.MAX_BYTES + 1)), 422, "VALIDATION")
+    body = assert_problem(upload(client, JPEG + b"x" * (photos.MAX_BYTES + 1 - len(JPEG))), 422, "VALIDATION")
     assert "5 MB" in body["detail"]
     assert bucket_keys(s3) == []
     assert stored_rows() == []
+
+
+@pytest.mark.parametrize(
+    ("data", "content_type", "name"),
+    [
+        (PNG, "image/jpeg", "JPEG"),
+        (b"<html><script>alert(1)</script></html>", "image/png", "PNG"),
+        (JPEG, "image/webp", "WebP"),
+        (b"RIFF\x20\x00\x00\x00WAVE not a webp", "image/webp", "WebP"),
+        (b"\xff\xd8", "image/jpeg", "JPEG"),
+        (b"\x89PNG", "image/png", "PNG"),
+    ],
+    ids=["png-as-jpeg", "html-as-png", "jpeg-as-webp", "riff-wave", "short-jpeg", "short-png"],
+)
+def test_bytes_not_matching_the_type_are_422_and_s3_untouched(client, s3, data, content_type, name):
+    """The first bytes must be the declared type's signature (QA-4); nothing is stored."""
+    body = assert_problem(upload(client, data, content_type), 422, "VALIDATION")
+    assert body["detail"] == f"file: the content is not a {name} image"
+    assert bucket_keys(s3) == []
+    assert stored_rows() == []
+
+
+def test_wrong_bytes_on_replace_keep_the_old_photo(client, s3):
+    """A bad second upload changes nothing: the first photo stays in S3 and in the row."""
+    upload(client, JPEG, "image/jpeg")
+    assert_problem(upload(client, b"not a png", "image/png"), 422, "VALIDATION")
+    assert s3.get_object(Bucket=BUCKET, Key=NORTH_KEY)["Body"].read() == JPEG
+    assert stored_rows() == [{"plot_id": NORTH_BLOCK, "key": NORTH_KEY, "content_type": "image/jpeg"}]
 
 
 def test_over_5_mb_stops_reading_early(client, s3, monkeypatch):
@@ -263,7 +295,7 @@ def test_over_5_mb_stops_reading_early(client, s3, monkeypatch):
         return original(upload_file)
 
     monkeypatch.setattr(photos, "read_photo", counting_read_photo)
-    assert_problem(upload(client, b"x" * (20 * 1024 * 1024)), 422, "VALIDATION")
+    assert_problem(upload(client, JPEG + b"x" * (20 * 1024 * 1024)), 422, "VALIDATION")
     assert sum(sizes) <= photos.MAX_BYTES + photos.CHUNK_BYTES
 
 

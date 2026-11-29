@@ -22,6 +22,8 @@ from plots import find_plot
 from tables import plot_photos, plots
 
 ALLOWED_TYPES = {"image/jpeg", "image/png", "image/webp"}
+TYPE_NAMES = {"image/jpeg": "JPEG", "image/png": "PNG", "image/webp": "WebP"}
+SIGNATURES = {"image/jpeg": b"\xff\xd8\xff", "image/png": b"\x89PNG\r\n\x1a\n"}  # WebP: see matches_type
 MAX_BYTES = 5 * 1024 * 1024  # 5 MB
 CHUNK_BYTES = 64 * 1024
 
@@ -57,7 +59,8 @@ def s3_client():
 
 
 def read_photo(upload: UploadFile) -> bytes:
-    """The uploaded bytes, or 422 if the type is not allowed, the file is empty or over 5 MB.
+    """The uploaded bytes, or 422 if the type is not allowed, the file is empty or over 5 MB,
+    or its first bytes are not those of the declared type.
 
     Read in chunks and stop as soon as the file is too big, so a huge upload is
     never held in memory in full.
@@ -71,7 +74,19 @@ def read_photo(upload: UploadFile) -> bytes:
             raise ValidationFailedError("file: must be at most 5 MB")
     if not data:
         raise ValidationFailedError("file: must not be empty")
+    if not matches_type(data, upload.content_type):
+        raise ValidationFailedError(f"file: the content is not a {TYPE_NAMES[upload.content_type]} image")
     return bytes(data)
+
+
+def matches_type(data: bytearray, content_type: str) -> bool:
+    """True if the file starts with the signature of its declared type (QA-4).
+
+    JPEG starts FF D8 FF, PNG 89 50 4E 47 0D 0A 1A 0A, and WebP is "RIFF", a 4-byte size, "WEBP".
+    """
+    if content_type == "image/webp":
+        return data[:4] == b"RIFF" and data[8:12] == b"WEBP"
+    return data.startswith(SIGNATURES[content_type])
 
 
 def bucket_name() -> str:
