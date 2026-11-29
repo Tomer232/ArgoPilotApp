@@ -9,7 +9,6 @@ import {
   STORAGE_DOWN,
   TOO_BIG,
   UPLOAD_FAILED,
-  UPLOAD_RACE,
   uploadErrorMessage,
   WRONG_TYPE,
 } from "./photo";
@@ -70,7 +69,7 @@ describe("uploadErrorMessage", () => {
   });
 
   it.each([
-    [409, UPLOAD_RACE],
+    [409, UPLOAD_FAILED],
     [503, STORAGE_DOWN],
     [404, UPLOAD_FAILED],
     [500, UPLOAD_FAILED],

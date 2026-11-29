@@ -10,7 +10,6 @@ export const PHOTO_MAX_BYTES = 5 * 1024 * 1024; // 5 MB
 export const WRONG_TYPE = "The photo must be a JPEG, PNG or WebP image.";
 export const TOO_BIG = "The photo must be at most 5 MB.";
 export const EMPTY_FILE = "The photo file is empty.";
-export const UPLOAD_RACE = "Another upload finished first, try again.";
 export const STORAGE_DOWN = "Photo storage is unavailable, try again later.";
 export const UPLOAD_FAILED = "Could not upload the photo.";
 
@@ -41,9 +40,6 @@ export function checkPhotoFile(file: { type: string; size: number }): string | n
 export function uploadErrorMessage(problem: Problem): string {
   if (problem.status === 422) {
     return asSentence(problem.detail);
-  }
-  if (problem.status === 409) {
-    return UPLOAD_RACE;
   }
   if (problem.status === 503) {
     return STORAGE_DOWN;

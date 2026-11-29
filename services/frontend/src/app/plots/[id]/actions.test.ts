@@ -1,7 +1,7 @@
 // Tests for the upload Server Action: bad inputs, the registry's answer in plain words, and
 // the refresh on success. The registry call and Next's refresh are fakes.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { STORAGE_DOWN, UPLOAD_FAILED, UPLOAD_RACE } from "@/lib/photo";
+import { STORAGE_DOWN, UPLOAD_FAILED } from "@/lib/photo";
 import { uploadPlotPhoto } from "@/lib/registry";
 import { refresh } from "next/cache";
 import { uploadPhoto } from "./actions";
@@ -48,7 +48,6 @@ describe("uploadPhoto", () => {
 
   it.each([
     [422, "file: must be at most 5 MB", "file: must be at most 5 MB."],
-    [409, "race", UPLOAD_RACE],
     [503, "down", STORAGE_DOWN],
     [null, "registry-service is not reachable", UPLOAD_FAILED],
   ])("a %s from the registry shows %j and does not refresh", async (status, detail, message) => {
