@@ -20,7 +20,7 @@ Only the frontend (3000) is reachable from the internet. The registry listens on
 
 | | |
 | --- | --- |
-| Instance | `i-0827dc4fd2b9baf72` (`agropilot-dev-tomer-k`), t3.medium, 20 GB gp3, Ubuntu 24.04, IAM role `tomer-k-agropilot-registry` (S3 photos, no keys on the instance). Replaced `i-02119bbbf95e78e0c` on 2026-11-29 (O155) |
+| Instance | `i-0547647c9f0195866` (`agropilot-dev-tomer-k`), t3.medium, 20 GB gp3, Ubuntu 24.04, IAM role `tomer-k-agropilot-registry` (S3 photos, no keys on the instance). Replaced `i-0827dc4fd2b9baf72` on 2026-12-21 (O169) |
 | Security group | `agropilot-dev-registry-sg`: 22 from my laptop IP only, 3000 and ICMP from anywhere; 8000 is not open (the registry listens on 127.0.0.1, O154) |
 | App URL | `http://52.73.120.88:3000`, the Elastic IP (O153), the same after every stop/start |
 | Photos | S3 bucket `tomer-k-agropilot-photos` (us-east-1, Block Public Access on); keys `{farm_id}/{plot_id}/photo` |

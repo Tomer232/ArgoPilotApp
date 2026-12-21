@@ -64,7 +64,7 @@ npm run test:ui                           # Playwright: the grower's path in Chr
 
 `bash .claude/skills/run-stack/scripts/stack.sh start` (from the repo root) starts all four services in order.
 
-`bash .claude/skills/test/scripts/run-all.sh` (from the repo root) runs every test suite, lint and the frontend build, one PASS/FAIL line each. The `deploy` skill uses it before putting `main` on EC2; the `qa-live` skill tests the deployed system. Both touch only our instance `i-0827dc4fd2b9baf72`, by id: the AWS account is shared with classmates.
+`bash .claude/skills/test/scripts/run-all.sh` (from the repo root) runs every test suite, lint and the frontend build, one PASS/FAIL line each. The `deploy` skill uses it before putting `main` on EC2; the `qa-live` skill tests the deployed system. Both touch only our instance `i-0547647c9f0195866`, by id: the AWS account is shared with classmates.
 
 The Python services have no linter or formatter configured. `DATABASE_URL` (environment or `.env`) picks the database: `sqlite:///registry.db` or `postgresql+psycopg://...`. Production is the PostgreSQL database `registry`; tests on PostgreSQL use `registry_test`. Never point `TEST_DATABASE_URL` at `registry`.
 

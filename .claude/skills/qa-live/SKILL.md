@@ -1,6 +1,6 @@
 ---
 name: qa-live
-description: QA the deployed AgroPilot on our EC2 instance (i-0827dc4fd2b9baf72) after a deploy - try to break the live API, website, service-to-service calls and the server itself (exposed ports, service account, secrets, a small load), without stopping anything, then delete its own test rows and report every gap with steps to reproduce in docs/qa/. Fixes nothing and touches no other AWS resource. Use whenever the user says "/qa-live", "QA the deploy", "QA production", "try to break the server", "check the live site", "is the deploy OK", or right after /deploy, even if they only say "test it on AWS".
+description: QA the deployed AgroPilot on our EC2 instance (i-0547647c9f0195866) after a deploy - try to break the live API, website, service-to-service calls and the server itself (exposed ports, service account, secrets, a small load), without stopping anything, then delete its own test rows and report every gap with steps to reproduce in docs/qa/. Fixes nothing and touches no other AWS resource. Use whenever the user says "/qa-live", "QA the deploy", "QA production", "try to break the server", "check the live site", "is the deploy OK", or right after /deploy, even if they only say "test it on AWS".
 context: fork
 agent: general-purpose
 ---
@@ -16,13 +16,13 @@ The owner chose **safe only** (Y38): read anything, write only your own `QA-<dat
 | | |
 | --- | --- |
 | Account | `228281126655`, our user `tomer.k` |
-| Instance | `i-0827dc4fd2b9baf72` (`agropilot-dev-tomer-k`, us-east-1); the old `i-02119bbbf95e78e0c` is terminated (O155) |
+| Instance | `i-0547647c9f0195866` (`agropilot-dev-tomer-k`, us-east-1); the old `i-0827dc4fd2b9baf72` is terminated (O169) |
 | Elastic IP | `52.73.120.88` |
 | Security group | `sg-0bfad4ab93434f856` |
 | Photo bucket | `tomer-k-agropilot-photos`, reached by the instance role `tomer-k-agropilot-registry` |
 
 - **Confirm the caller first.** Before any other AWS call, run `sts` `GetCallerIdentity`; the `Arn` must be `arn:aws:iam::228281126655:user/tomer.k`. Anything else: stop and tell the owner.
-- AWS calls (AWS MCP tool `aws___run_script`; no AWS CLI in WSL) are read-only and always by id: `DescribeInstances` with `InstanceIds=["i-0827dc4fd2b9baf72"]`, `DescribeSecurityGroups` with `GroupIds=["sg-0bfad4ab93434f856"]`, and `HeadObject` on our bucket for your own QA plot's key. Never a call without an id, never a name or tag filter, never a write (no start, stop, reboot, rule change or S3 delete through AWS). If the instance is stopped, stop and suggest `/deploy`, which may start it.
+- AWS calls (AWS MCP tool `aws___run_script`; no AWS CLI in WSL) are read-only and always by id: `DescribeInstances` with `InstanceIds=["i-0547647c9f0195866"]`, `DescribeSecurityGroups` with `GroupIds=["sg-0bfad4ab93434f856"]`, and `HeadObject` on our bucket for your own QA plot's key. Never a call without an id, never a name or tag filter, never a write (no start, stop, reboot, rule change or S3 delete through AWS). If the instance is stopped, stop and suggest `/deploy`, which may start it.
 - A classmate in the same account is also called Tomer (`tomer.f`, "tomerf"). Never touch a resource named or tagged `tomer.f`, `tomerf` or another student's name.
 - Everything else happens over SSH on our instance: `ssh -i ~/.ssh/tomer-us-east-1.pem -o BatchMode=yes ubuntu@<ip> '<command>'` (below: `ssh <ip>`).
 - Never print a secret: no `cat` of a `.env`, no `DATABASE_URL`, no password in the report. Check permissions and owners with `stat`/`ls -l`, and secret presence with `grep -c`.
@@ -35,7 +35,7 @@ The owner chose **safe only** (Y38): read anything, write only your own `QA-<dat
 2. `ssh <ip> 'sudo -u agropilot git -C /opt/agropilot/app rev-parse --short HEAD'` and compare with `git fetch origin && git rev-parse --short origin/main`. If they differ, say so in the report's header: you are testing what runs, not what's merged.
 3. Read what "correct" means: the task file's FR/NFR (`curl -s https://raw.githubusercontent.com/alonitac/OzVeruach26/main/tasks/<task>.md`), `DECISIONS.md` (Y29-Y31, O114-O116, O150-O158 are the deploy's own rules; Y32 is superseded by O154), `deploy/README.md`, the services' READMEs, and the latest `docs/qa/` reports (old findings: are they still there in production?).
 
-Create the report now: `docs/qa/<YYYY-MM-DD>-live.md` from the `qa` skill's `references/report-template.md`, with the header line `Live: EC2 i-0827dc4fd2b9baf72 at <ip>, commit <hash> (origin/main <hash>)` instead of the stack line. Add each finding and each attack that held as you go.
+Create the report now: `docs/qa/<YYYY-MM-DD>-live.md` from the `qa` skill's `references/report-template.md`, with the header line `Live: EC2 i-0547647c9f0195866 at <ip>, commit <hash> (origin/main <hash>)` instead of the stack line. Add each finding and each attack that held as you go.
 
 ## 2. Safety net
 
@@ -97,7 +97,7 @@ Go through this list and record each line's result in the report under "Restored
 4. The SSH tunnel and any helper process you started are stopped, by PID. Never `pkill -f` a pattern.
 5. The backup in `/root/` stays on the server; give its path in the report. If step 3 shows damage, **stop and tell the owner**, with the restore command (`sudo sh -c 'docker exec -i agropilot-postgres pg_restore -U postgres --clean --if-exists -d registry < /root/qa-live-<date>.dump'`); don't restore without their go.
 6. `http://<ip>:3000` answers 200 and shows the plots.
-7. **Cost check** (read-only, by id): the instance's CPU-credit mode (`DescribeInstanceCreditSpecifications` with `InstanceIds=["i-0827dc4fd2b9baf72"]`) and the extra CPU charge for the last 6 hours (CloudWatch `GetMetricStatistics`, namespace `AWS/EC2`, metric `CPUSurplusCreditsCharged`, dimension `InstanceId=i-0827dc4fd2b9baf72`, period 3600, `Sum`). Put both in the report. In "unlimited" mode, any charge above 0 is a finding for the owner.
+7. **Cost check** (read-only, by id): the instance's CPU-credit mode (`DescribeInstanceCreditSpecifications` with `InstanceIds=["i-0547647c9f0195866"]`) and the extra CPU charge for the last 6 hours (CloudWatch `GetMetricStatistics`, namespace `AWS/EC2`, metric `CPUSurplusCreditsCharged`, dimension `InstanceId=i-0547647c9f0195866`, period 3600, `Sum`). Put both in the report. In "unlimited" mode, any charge above 0 is a finding for the owner.
 
 ## 7. Report
 
@@ -105,4 +105,4 @@ Finish `docs/qa/<YYYY-MM-DD>-live.md`: the summary counts, every finding with st
 
 In the chat: the counts by severity, the top three findings in one line each, whether everything was restored, the cost check, and the report's path. Don't fix anything and don't commit; the owner decides what happens to each finding.
 
-Last line: remind the owner that the t3.medium costs about $1 a day while it runs, plus about $3.60 a month for the Elastic IP (charged even while stopped), and to stop it from the console (by its id, `i-0827dc4fd2b9baf72`) when nobody needs it; `/deploy` starts it again. The course also stops instances by itself three times a day (O145).
+Last line: remind the owner that the t3.medium costs about $1 a day while it runs, plus about $3.60 a month for the Elastic IP (charged even while stopped), and to stop it from the console (by its id, `i-0547647c9f0195866`) when nobody needs it; `/deploy` starts it again. The course also stops instances by itself three times a day (O145).
