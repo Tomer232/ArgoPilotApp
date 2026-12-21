@@ -67,7 +67,7 @@ curl -s -F "file=@north.jpg;type=image/jpeg" http://127.0.0.1:8000/v1/plots/c8f3
 ## Test it
 
 ```bash
-uv run pytest          # SQLite: 534 passed, 2 skipped (PostgreSQL-only tests), about 20 s
+uv run pytest          # SQLite: 602 passed, 5 skipped (PostgreSQL-only tests)
 ```
 
 `uv run pytest --cov` checks 100% line and branch coverage.
@@ -89,7 +89,9 @@ TEST_DATABASE_URL='postgresql+psycopg://registry:<password>@localhost:5432/regis
 
 PostgreSQL mode runs serially: every test drops and re-seeds the same database, so two workers would wipe each other's data. With `TEST_DATABASE_URL` set, `-n` is refused with a clear message (`tests/conftest.py`).
 
-Result: 433 passed, 17 skipped. The skipped ones break a SQLite file (missing, read-only, corrupt, locked), which doesn't exist on PostgreSQL. Two tests run only on PostgreSQL: the farm-row lock during plot writes, and the all-or-nothing seed.
+Result: 584 passed, 23 skipped. The skipped ones break a SQLite file (missing, read-only, corrupt, locked), which doesn't exist on PostgreSQL. Five tests run only on PostgreSQL: the row locks (plot writes and photo uploads) and the all-or-nothing seed.
+
+`tests/test_db.py` tests `repository.py` directly, without HTTP, on an empty database (the `conn` fixture): round trips, the database's own rules (`IntegrityError`), and list order and filters. On its own it covers 100% of `repository.py`, and it runs on both databases.
 
 `tests/test_matrix.py` is the break-the-API matrix. It covers bad field values, protocol abuse (wrong content type, broken JSON, huge bodies), broken databases (missing, read-only, locked, corrupt, bad rows) and concurrent writes.
 

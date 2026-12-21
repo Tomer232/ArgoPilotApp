@@ -94,6 +94,7 @@ Conventions that span files:
 - `@sqlite_only` / `@postgres_only` (in `helpers.py`) mark tests that only make sense on one database.
 - `tests/helpers.py` has seed ids, `plot_body(**changes)` for a valid plot body, and `assert_problem(response, status, code)` for checking error responses.
 - `tests/route_check.py` fails the whole-suite run if any route has no test (Y39). `tests/test_photo.py` runs against moto's fake S3; a session guard in `conftest.py` blanks the AWS credential files, so no test can reach real AWS.
+- `tests/test_db.py` tests `repository.py` directly on an empty database (the `conn` fixture), without HTTP.
 - `tests/test_matrix.py` is the break-the-API matrix (bad values, protocol abuse, broken/locked/corrupt databases, concurrency).
 - `tests/test_ui.py` asserts on strings inside `ui/index.html`, so UI markup changes can break it.
 
