@@ -52,6 +52,7 @@ Every design decision, and who made it. P1 (registry API) decisions end at Y12, 
 | Y38 | `qa-live` is safe only: reads, plus writes to its own `QA-<date>-` rows, which it deletes at the end; one small flood per target stays (O124). No stopping or killing services, no PostgreSQL outage, no config drop-ins, no reboot: those are listed under "Not checked" | Owner (2026-11-23): agrees with the agent's original suggestion. Replaces Y33. Crash, outage and reboot behaviour can still be checked by hand when the owner chooses |
 | Y39 | Coverage: 100% line and branch on registry, weather and planner (`fail_under = 100`) and on the frontend's `src/lib`, and **100% endpoint coverage**: every route and method of the three Python services is called by at least one test, enforced in CI (the run fails naming the untested route) | The owner's bar for P3 ("100% is the goal, not 60%"). Line coverage alone can pass while a whole route has no test |
 | Y40 | P3 has no interview: a Claude model grades the repository and the PR. So P3 is one `p3` branch and one PR, one commit per plan step in plan order (each message starts `P3 <part>:`), the PR description follows `tasks/p3.md` heading by heading with evidence for each line, and the docs agree with the code | The grade depends only on what a reader finds in Git |
+| Y41 | All registry queries live in one file, `repository.py`; the routes only call it and turn its results into HTTP answers. Supersedes O24 | Owner (2026-12-21), for the course's Docker containers exercise: the queries can be tested directly against SQLite and PostgreSQL, without HTTP. The cost is one more file to open when reading a route |
 
 ## Ours
 
@@ -80,7 +81,7 @@ Every design decision, and who made it. P1 (registry API) decisions end at Y12, 
 | O21 | PATCH with an explicit `null` (`{"name": null}`) → 422 | A missing field means "don't change it"; `null` is an attempt to erase a required value. |
 | O22 | Any valid UUID spelling in the URL is accepted and normalized | Uppercase, no dashes or `{braces}` are the same id; `str(uuid.UUID(raw))` turns them into the stored lowercase form. |
 | O23 | No `Location` header on 201 | The spec asks only for 201 and the object; the id is already in the body. Unlisted functionality. |
-| O24 | Each route runs its own SQL in its area file, with small helpers like `find_farm()` | Everything about farms reads top to bottom in `farms.py`. A separate repository layer would double the files for no gain at this size. |
+| O24 | (Superseded by Y41.) Each route runs its own SQL in its area file, with small helpers like `find_farm()` | Everything about farms reads top to bottom in `farms.py`. A separate repository layer would double the files for no gain at this size. |
 | O25 | Rebuild the virtual environment on Python 3.12 | The venv was on 3.14.4 while the repo's `.python-version` says 3.12. Match what the repo declares, which is what reviewers will run. |
 | O26 | `GET /v1/plots?farm_id=<unknown farm>` → 200 and `[]` | It's a filter, and the spec says "no rows means 200 and `[]`". |
 | O27 | `GET /v1/plots?farm_id=abc` (not a UUID) → 422 | A malformed filter is bad input. (In the *path*, a non-UUID is 404 because there it names a resource.) |

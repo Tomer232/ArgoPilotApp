@@ -4,8 +4,9 @@ Only GET is defined here, so any other method on these URLs gets 405 from FastAP
 """
 
 from fastapi import APIRouter
-from sqlalchemy import Table, select
+from sqlalchemy import Table
 
+import repository
 from db import connect
 from errors import NotFoundError
 from models import Crop, Emitter, Soil
@@ -17,17 +18,10 @@ router = APIRouter()
 # --- Shared helpers --------------------------------------------------------
 
 
-def public_columns(table: Table) -> list:
-    """Every column except the hidden `seq`, which the API never returns."""
-    return [column for column in table.c if column.name != "seq"]
-
-
 def get_all(table: Table) -> list[dict]:
     """Every row of a catalogue table, in insertion order."""
-    query = select(*public_columns(table)).order_by(table.c.seq)
     with connect() as conn:
-        rows = conn.execute(query).mappings().all()
-    return [dict(row) for row in rows]
+        return repository.list_rows(conn, table)
 
 
 def get_one(table: Table, item_id: str, label: str) -> dict:
@@ -35,12 +29,11 @@ def get_one(table: Table, item_id: str, label: str) -> dict:
     if "\x00" in item_id:
         # No id contains NUL, and PostgreSQL can't even compare such text: skip the query.
         raise NotFoundError(f"Unknown {label}")
-    query = select(*public_columns(table)).where(table.c.id == item_id)
     with connect() as conn:
-        row = conn.execute(query).mappings().first()
-    if row is None:
+        item = repository.get_row(conn, table, item_id)
+    if item is None:
         raise NotFoundError(f"Unknown {label}")
-    return dict(row)
+    return item
 
 
 # --- Routes ---------------------------------------------------------------

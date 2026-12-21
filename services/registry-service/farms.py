@@ -3,9 +3,10 @@
 import uuid
 
 from fastapi import APIRouter, Response
-from sqlalchemy import Connection, delete, insert, select, update
+from sqlalchemy import Connection
 from sqlalchemy.exc import IntegrityError
 
+import repository
 from db import connect
 from errors import ConflictError, NotFoundError
 from models import Farm, FarmCreate, FarmUpdate, parse_id, sent_fields
@@ -13,16 +14,13 @@ from tables import farms
 
 router = APIRouter()
 
-FARM_COLUMNS = [farms.c.id, farms.c.name]
-
 
 def find_farm(conn: Connection, farm_id: str) -> dict:
     """One farm by id, or 404."""
-    query = select(*FARM_COLUMNS).where(farms.c.id == farm_id)
-    row = conn.execute(query).mappings().first()
-    if row is None:
+    farm = repository.get_row(conn, farms, farm_id)
+    if farm is None:
         raise NotFoundError("Unknown farm")
-    return dict(row)
+    return farm
 
 
 @router.post("/v1/farms", status_code=201, response_model=Farm)
@@ -30,17 +28,15 @@ def create_farm(body: FarmCreate):
     """Create a farm. The server picks the id."""
     farm = {"id": str(uuid.uuid4()), "name": body.name}
     with connect() as conn:
-        conn.execute(insert(farms).values(farm))
+        repository.insert_farm(conn, farm)
     return farm
 
 
 @router.get("/v1/farms", response_model=list[Farm])
 def list_farms():
     """All farms, oldest first."""
-    query = select(*FARM_COLUMNS).order_by(farms.c.seq)
     with connect() as conn:
-        rows = conn.execute(query).mappings().all()
-    return [dict(row) for row in rows]
+        return repository.list_rows(conn, farms)
 
 
 @router.get("/v1/farms/{farm_id}", response_model=Farm)
@@ -59,7 +55,7 @@ def update_farm(farm_id: str, body: FarmUpdate):
     with connect() as conn:
         farm = find_farm(conn, farm_id)
         farm.update(changes)
-        conn.execute(update(farms).where(farms.c.id == farm_id).values(name=farm["name"]))
+        repository.rename_farm(conn, farm_id, farm["name"])
     return farm
 
 
@@ -70,7 +66,7 @@ def delete_farm(farm_id: str) -> None:
     with connect() as conn:
         find_farm(conn, farm_id)
         try:
-            conn.execute(delete(farms).where(farms.c.id == farm_id))
+            repository.delete_farm(conn, farm_id)
         except IntegrityError:
             # The plots table's foreign key refuses to leave plots without a farm.
             raise ConflictError("Farm still has plots") from None

@@ -11,9 +11,10 @@ import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Response
-from sqlalchemy import Connection, delete, insert, select, update
+from sqlalchemy import Connection
 from sqlalchemy.exc import IntegrityError
 
+import repository
 from db import connect
 from errors import ConflictError, NotFoundError, ValidationFailedError
 from models import (
@@ -33,22 +34,6 @@ ClientToday = Annotated[datetime.date, Depends(today_for_request)]
 
 router = APIRouter()
 
-# Every column the API returns, in the spec's order (never the hidden `seq`).
-PLOT_COLUMNS = [
-    plots.c.id,
-    plots.c.farm_id,
-    plots.c.name,
-    plots.c.area_m2,
-    plots.c.crop_id,
-    plots.c.planting_date,
-    plots.c.soil_id,
-    plots.c.row_spacing_m,
-    plots.c.emitter_spacing_m,
-    plots.c.emitter_id,
-    plots.c.lat,
-    plots.c.lon,
-]
-
 # What a plot points to: (table, plot field, word used in the error message).
 REFERENCES = [
     (farms, "farm_id", "farm"),
@@ -62,11 +47,10 @@ NAME_TAKEN = "A plot with this name already exists on this farm"
 
 def find_plot(conn: Connection, plot_id: str) -> dict:
     """One plot by id, or 404."""
-    query = select(*PLOT_COLUMNS).where(plots.c.id == plot_id)
-    row = conn.execute(query).mappings().first()
-    if row is None:
+    plot = repository.get_row(conn, plots, plot_id)
+    if plot is None:
         raise NotFoundError("Unknown plot")
-    return dict(row)
+    return plot
 
 
 def check_references(conn: Connection, plot: dict) -> None:
@@ -82,11 +66,7 @@ def check_references(conn: Connection, plot: dict) -> None:
     Crops, soils and emitters can't be deleted through the API, so they need no lock.
     """
     for table, field, label in REFERENCES:
-        query = select(table.c.id).where(table.c.id == plot[field])
-        if table is farms:
-            query = query.with_for_update(read=True)
-        found = conn.execute(query).first()
-        if found is None:
+        if not repository.row_exists(conn, table, plot[field], lock=table is farms):
             raise ValidationFailedError(f"Unknown {label}")
 
 
@@ -99,7 +79,7 @@ def create_plot(body: PlotCreate, today: ClientToday):
     with connect() as conn:
         check_references(conn, plot)
         try:
-            conn.execute(insert(plots).values(plot))
+            repository.insert_plot(conn, plot)
         except IntegrityError:
             # References were checked above, so this is the UNIQUE (farm_id, name) rule.
             raise ConflictError(NAME_TAKEN) from None
@@ -109,16 +89,13 @@ def create_plot(body: PlotCreate, today: ClientToday):
 @router.get("/v1/plots", response_model=list[Plot])
 def list_plots(farm_id: str | None = None):
     """All plots, oldest first. With ?farm_id=, only that farm's plots."""
-    query = select(*PLOT_COLUMNS).order_by(plots.c.seq)
     with connect() as conn:
         if farm_id is not None:
             try:
                 farm_id = normalize_uuid(farm_id)
             except ValueError:
                 raise ValidationFailedError("farm_id: not a valid UUID") from None
-            query = query.where(plots.c.farm_id == farm_id)
-        rows = conn.execute(query).mappings().all()
-    return [dict(row) for row in rows]
+        return repository.list_plots(conn, farm_id)
 
 
 @router.get("/v1/plots/{plot_id}", response_model=Plot)
@@ -150,7 +127,7 @@ def update_plot(plot_id: str, body: PlotUpdate, today: ClientToday):
         plot.update(changes)
         check_references(conn, plot)
         try:
-            conn.execute(update(plots).where(plots.c.id == plot_id).values(changes))
+            repository.update_plot(conn, plot_id, changes)
         except IntegrityError:
             raise ConflictError(NAME_TAKEN) from None
         return find_plot(conn, plot_id)
@@ -162,4 +139,4 @@ def delete_plot(plot_id: str) -> None:
     plot_id = parse_id(plot_id, "plot")
     with connect() as conn:
         find_plot(conn, plot_id)
-        conn.execute(delete(plots).where(plots.c.id == plot_id))
+        repository.delete_plot(conn, plot_id)

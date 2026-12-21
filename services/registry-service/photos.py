@@ -12,14 +12,14 @@ import boto3
 from botocore.config import Config
 from botocore.exceptions import BotoCoreError, ClientError
 from fastapi import APIRouter, Response, UploadFile
-from sqlalchemy import Connection, delete, insert, select
+from sqlalchemy import Connection
 
+import repository
 from config import settings
 from db import connect
 from errors import NotFoundError, UnavailableError, ValidationFailedError
 from models import PlotPhoto, parse_id
 from plots import find_plot
-from tables import plot_photos, plots
 
 ALLOWED_TYPES = {"image/jpeg", "image/png", "image/webp"}
 TYPE_NAMES = {"image/jpeg": "JPEG", "image/png": "PNG", "image/webp": "WebP"}
@@ -33,16 +33,15 @@ router = APIRouter()
 
 
 def lock_plot(conn: Connection, plot_id: str) -> dict:
-    """The plot's id and farm_id, locked FOR UPDATE until the transaction ends, or 404.
+    """The plot's id and farm_id, locked until the transaction ends, or 404.
 
-    An exclusive lock: a second upload, a change or a delete of this plot waits until our
-    photo is in S3 and its row is written. SQLite ignores the lock; it is only for local work (O63).
+    A second upload, a change or a delete of this plot waits until our photo is in S3
+    and its row is written.
     """
-    query = select(plots.c.id, plots.c.farm_id).where(plots.c.id == plot_id).with_for_update()
-    row = conn.execute(query).mappings().first()
-    if row is None:
+    plot = repository.lock_plot(conn, plot_id)
+    if plot is None:
         raise NotFoundError("Unknown plot")
-    return dict(row)
+    return plot
 
 
 # The frontend gives an upload 20 s. boto3's defaults (60 s per read, retries) are longer, so
@@ -134,8 +133,7 @@ def upload_photo(plot_id: str, file: UploadFile):
         plot = lock_plot(conn, plot_id)
         photo = {"plot_id": plot_id, "key": f"{plot['farm_id']}/{plot_id}/photo", "content_type": content_type}
         put_in_s3(photo["key"], data, photo["content_type"])  # a 503 here ends the transaction, nothing written
-        conn.execute(delete(plot_photos).where(plot_photos.c.plot_id == plot_id))
-        conn.execute(insert(plot_photos).values(photo))
+        repository.replace_photo(conn, photo)
     return photo
 
 
@@ -145,8 +143,7 @@ def get_photo(plot_id: str) -> Response:
     plot_id = parse_id(plot_id, "plot")
     with connect() as conn:
         find_plot(conn, plot_id)
-        query = select(plot_photos.c.key, plot_photos.c.content_type).where(plot_photos.c.plot_id == plot_id)
-        photo = conn.execute(query).mappings().first()
+        photo = repository.get_photo(conn, plot_id)
     if photo is None:
         raise NotFoundError("This plot has no photo")
     data = get_from_s3(photo["key"])
