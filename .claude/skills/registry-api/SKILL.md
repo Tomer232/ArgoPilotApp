@@ -18,8 +18,8 @@ exactly like the existing ones in `farms.py` and `plots.py`. Read one of those f
   object around it. No rows is `200` with `[]`, never a 404.
 - A new query parameter must also be added to `ALLOWED_QUERY_PARAMS` in `main.py`.
   Otherwise it is rejected with 422.
-- Queries use SQLAlchemy Core on the `Table` objects in `tables.py`, inside
-  `with connect() as conn:`. A new column goes into `tables.py` (the only schema)
+- Queries live only in `repository.py`: SQLAlchemy Core on the `Table` objects in
+  `tables.py`. A route calls them inside `with connect() as conn:`. A new column goes into `tables.py` (the only schema)
   and, if the demo data needs it, `seed.py`. Lists order by the hidden `seq` column,
   which never appears in a response. Catch `sqlalchemy.exc.IntegrityError`, not
   `sqlite3`'s.

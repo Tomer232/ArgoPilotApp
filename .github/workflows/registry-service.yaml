@@ -5,12 +5,38 @@ on:
     branches: [main]
 
 jobs:
-  registry-test:
-    name: registry-test
+  # The same suite twice: on SQLite, which developers use, and on PostgreSQL, like production.
+  registry-database:
+    name: registry-test (${{ matrix.database }})
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false # one database failing doesn't stop the other, so we see both results
+      matrix:
+        include:
+          - database: sqlite
+            postgres_image: "" # an empty image name starts no container
+          - database: postgres
+            postgres_image: postgres:17.12 # the version production runs (deploy/setup.sh)
     defaults:
       run:
         working-directory: services/registry-service
+
+    services:
+      postgres:
+        image: ${{ matrix.postgres_image }}
+        env:
+          POSTGRES_PASSWORD: test # a throwaway database, reachable only from this job
+          POSTGRES_DB: registry_test
+        ports:
+          - 5432:5432
+        # Data in memory (fast, gone with the container); the steps wait until it is ready.
+        options: >-
+          --tmpfs /var/lib/postgresql/data
+          --health-cmd "pg_isready -U postgres -d registry_test"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 15
 
     steps:
       - uses: actions/checkout@v7
@@ -25,18 +51,38 @@ jobs:
       # Coverage must stay at 100% line and branch (fail_under in pyproject.toml), and
       # the route check fails the run if any route has no test. Both tables go to the
       # job summary.
-      - name: Run tests with coverage
+      - name: Run tests on SQLite with coverage
+        if: matrix.database == 'sqlite'
         run: >-
           uv run pytest -n auto --cov
           --cov-report=term --cov-report=html
           --cov-report=markdown-append:$GITHUB_STEP_SUMMARY
 
       - name: Upload coverage report
-        if: always()
+        if: always() && matrix.database == 'sqlite'
         uses: actions/upload-artifact@v7
         with:
           name: registry-service-coverage
           path: services/registry-service/htmlcov/
+
+      # One test at a time: they share one database (A79). No coverage gate here: the tests
+      # that break a SQLite file are skipped, so the 100% is measured on SQLite.
+      - name: Run tests on PostgreSQL
+        if: matrix.database == 'postgres'
+        env:
+          TEST_DATABASE_URL: "postgresql+psycopg://postgres:test@127.0.0.1:5432/registry_test?connect_timeout=3&options=-c%20statement_timeout%3D5000"
+        run: uv run pytest
+
+  # The check that main requires: green only when both databases passed.
+  registry-test:
+    name: registry-test
+    runs-on: ubuntu-latest
+    needs: registry-database
+    if: always() # run also after a failure; a skipped required check would count as passed
+
+    steps:
+      - name: Both databases passed
+        run: test "${{ needs.registry-database.result }}" = "success"
 
   registry-audit:
     name: registry-audit

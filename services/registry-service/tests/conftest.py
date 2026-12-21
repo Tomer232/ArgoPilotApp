@@ -19,6 +19,7 @@ from fastapi.testclient import TestClient
 from moto import mock_aws
 from sqlalchemy import make_url
 
+from db import make_engine
 from helpers import ON_POSTGRES, use_database
 from main import app
 from route_check import install
@@ -98,6 +99,24 @@ def db_path(request, tmp_path, monkeypatch) -> Path | None:
         engine = use_database(monkeypatch, f"sqlite:///{path}")
         yield path
     engine.dispose()  # no connection survives into the next test
+
+
+@pytest.fixture
+def conn(tmp_path):
+    """A connection to an empty database (tables, no rows), for testing repository.py without HTTP.
+
+    A new SQLite file, or the TEST_DATABASE_URL database with its tables made again.
+    Everything a test writes is rolled back at the end.
+    """
+    url = os.environ["TEST_DATABASE_URL"] if ON_POSTGRES else f"sqlite:///{tmp_path / 'empty.db'}"
+    creator = make_engine(url, creating=True)
+    metadata.drop_all(creator)
+    metadata.create_all(creator)
+    creator.dispose()
+    engine = make_engine(url)  # the same kind of engine the running service uses
+    with engine.connect() as connection:
+        yield connection
+    engine.dispose()
 
 
 @pytest.fixture
