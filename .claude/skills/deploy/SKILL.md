@@ -1,6 +1,6 @@
 ---
 name: deploy
-description: Deploy the current main of AgroPilot to our EC2 instance (i-0827dc4fd2b9baf72) in the shared course AWS account. Checks the work is merged (clean tree, local main equals origin/main), runs every test suite with the test skill's run-all.sh and, if one fails, says which and why and reruns the failed tests once, then deploys through the GitHub Actions `deploy` workflow (merge to main, or a manual run) and checks the server runs origin/main. Touches no other AWS resource, ever. Use whenever the user says "/deploy", "deploy", "ship it", "push it to AWS", "update the server", "put main on EC2", or asks to get the latest version live, even if they only say "release".
+description: Deploy the current main of AgroPilot to our EC2 instance (i-0547647c9f0195866) in the shared course AWS account. Checks the work is merged (clean tree, local main equals origin/main), runs every test suite with the test skill's run-all.sh and, if one fails, says which and why and reruns the failed tests once, then deploys through the GitHub Actions `deploy` workflow (merge to main, or a manual run) and checks the server runs origin/main. Touches no other AWS resource, ever. Use whenever the user says "/deploy", "deploy", "ship it", "push it to AWS", "update the server", "put main on EC2", or asks to get the latest version live, even if they only say "release".
 ---
 
 # deploy
@@ -13,14 +13,14 @@ The AWS account (`228281126655`) belongs to the course; classmates' instances ru
 
 | | |
 | --- | --- |
-| Instance | `i-0827dc4fd2b9baf72` (`agropilot-dev-tomer-k`, t3.medium, 20 GB, us-east-1) |
+| Instance | `i-0547647c9f0195866` (`agropilot-dev-tomer-k`, t3.medium, 20 GB, us-east-1) |
 | Elastic IP | `52.73.120.88` (`eipalloc-0c387a3948acb37fb`) |
 | Security group | `sg-0bfad4ab93434f856` |
 
 The old instance `i-02119bbbf95e78e0c` is terminated (O155); never use its id.
 
 - **Confirm the caller first.** Before any other AWS call, run `sts` `GetCallerIdentity`; the `Arn` must be `arn:aws:iam::228281126655:user/tomer.k`. Anything else: stop and tell the owner.
-- Every AWS call names the instance by id (`InstanceIds=["i-0827dc4fd2b9baf72"]`). Never by name, tag or filter, never a call without an id, never "all instances". Never touch a resource named or tagged `tomer.f`, `tomerf` or another student's name, even to read it on purpose.
+- Every AWS call names the instance by id (`InstanceIds=["i-0547647c9f0195866"]`). Never by name, tag or filter, never a call without an id, never "all instances". Never touch a resource named or tagged `tomer.f`, `tomerf` or another student's name, even to read it on purpose.
 - The only AWS calls this skill makes itself are `GetCallerIdentity`, `DescribeInstances` and, when the instance is stopped, `StartInstances` on that id. Never stop, reboot, terminate or modify anything, and never touch the security group or the Elastic IP. The `deploy` workflow opens port 22 for its own runner for the length of a run and always removes that rule; it is the only thing that does. If the emergency SSH path below times out because the owner's IP changed, tell the owner to update the port 22 rule in the console.
 - Use the AWS MCP tool (`aws___run_script`, region `us-east-1`); there is no AWS CLI in WSL.
 
@@ -65,7 +65,7 @@ The workflow finds the instance by id and starts it when it is stopped. To look 
 me = await call_boto3(service_name="sts", operation_name="GetCallerIdentity", region_name="us-east-1")
 assert me["Arn"] == "arn:aws:iam::228281126655:user/tomer.k", me["Arn"]
 r = await call_boto3(service_name="ec2", operation_name="DescribeInstances", region_name="us-east-1",
-                     params={"InstanceIds": ["i-0827dc4fd2b9baf72"]})
+                     params={"InstanceIds": ["i-0547647c9f0195866"]})
 i = r["Reservations"][0]["Instances"][0]
 result = {"state": i["State"]["Name"], "ip": i.get("PublicIpAddress")}
 result
@@ -110,4 +110,4 @@ Done means: the `deploy` run is green, its commit equals `origin/main`'s (`updat
 - Result: deployed or stopped at step N, and why.
 - Links: `http://<ip>:3000`.
 - Suggest running `/qa-live` against the new deploy. Don't run it yourself.
-- Last line: remind the owner that the t3.medium costs about $1 a day while it runs, plus about $3.60 a month for the Elastic IP, which is charged even while the instance is stopped (the course pays), and to stop the instance from the console (by its id, `i-0827dc4fd2b9baf72`) when nobody needs it; the next deploy starts it again. The course also stops instances by itself three times a day (O145).
+- Last line: remind the owner that the t3.medium costs about $1 a day while it runs, plus about $3.60 a month for the Elastic IP, which is charged even while the instance is stopped (the course pays), and to stop the instance from the console (by its id, `i-0547647c9f0195866`) when nobody needs it; the next deploy starts it again. The course also stops instances by itself three times a day (O145).
