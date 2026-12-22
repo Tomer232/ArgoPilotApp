@@ -122,7 +122,7 @@ ssh -i <key>.pem -L 8000:127.0.0.1:8000 ubuntu@<public-ip>
 # then open http://localhost:8000/ui and http://localhost:8000/docs
 ```
 
-Start and stop the instance from the console (filter by the instance id, never by name: the account is shared). After a start, the services and the database container start by themselves, and the address stays the same (Elastic IP, O153). The course also stops the instance automatically 3 times a day, so it may be stopped at any time (O145). If SSH times out, your laptop's IP changed (new network): update the port 22 rule to your current IP.
+Start and stop the instance from the console (filter by the instance id, never by name: the account is shared). After a start, the services and the database container start by themselves, and the address stays the same (Elastic IP, O153). The course also stops the instance automatically 3 times a day, so it may be stopped at any time (O145). While the repository variable `KEEP_SERVER_ON` is `true`, the `keep-server-on` workflow starts it again at about 08:10 and 16:10 Israel winter time, also after a stop by hand; from the 01:00 stop to the morning it stays off (O170). To keep it off: `gh variable set KEEP_SERVER_ON --body false`. If SSH times out, your laptop's IP changed (new network): update the port 22 rule to your current IP.
 
 ## Found on the first deploy
 

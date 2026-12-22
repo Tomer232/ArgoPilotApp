@@ -167,3 +167,10 @@ Each entry: what it is, why we made it, where it lives, and how to run it.
 - **Why:** a replaced photo must not come from a cache; `/health` answers without the database; the panel is on the grower's path; a gate that is never tested could pass a critical finding; the coverage number is read on the run page, not in the log.
 - **Where:** `services/registry-service/photos.py`, `deploy/update.sh`, `services/frontend/tests/grower-path.spec.ts`, `ci/audit/test_uv_audit_gate.py`, `ci/audit/npm_audit_gate.test.mjs`, `.github/workflows/*-service.yaml`.
 - **Run:** part of CI and of every deploy.
+
+## Starting the server after the course's daily stops
+
+- **What:** a scheduled workflow that starts our EC2 instance after the course's 08:00 and 16:00 stops and waits until the website answers (O170).
+- **Why:** the site should be up when a reviewer opens it; the course stops every instance three times a day.
+- **Where:** `.github/workflows/keep-server-on.yaml`.
+- **Run:** by itself while the repository variable `KEEP_SERVER_ON` is `true`; by hand from the Actions tab, "Run workflow".
