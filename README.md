@@ -28,11 +28,12 @@ flowchart LR
     P --> W[weather-service<br/>:8001]
     W --> OM[(Open-Meteo)]
     R --> DB[(PostgreSQL)]
+    R --> S3[(S3: plot photos)]
 ```
 
 | Service | Port | Responsibility | Stack |
 | --- | --- | --- | --- |
-| [registry-service](services/registry-service/) | 8000 | Farms and plots (CRUD), and the crop, soil and emitter catalogues | FastAPI, SQLAlchemy Core, PostgreSQL (SQLite for local work and tests) |
+| [registry-service](services/registry-service/) | 8000 | Farms and plots (CRUD), plot photos, and the crop, soil and emitter catalogues | FastAPI, SQLAlchemy Core, PostgreSQL (SQLite for local work and tests), S3 |
 | [weather-service](services/weather-service/) | 8001 | Daily ET0 and rain for any point, cached per 0.1° grid cell, with retries and a stale fallback | FastAPI, httpx, in-memory cache |
 | [planner-service](services/planner-service/) | 8002 | The daily irrigation plan per plot, calculated fresh on every request | FastAPI, httpx, no database |
 | [frontend](services/frontend/) | 3000 | The grower's web app: overview, plot page, registry lists | Next.js 16, React 19, Tailwind 4, shadcn/ui |
@@ -110,12 +111,21 @@ bash .claude/skills/test/scripts/run-all.sh    # every suite, lint and the front
 | weather-service | `uv run pytest` | A fake Open-Meteo; never calls the real provider |
 | planner-service | `uv run pytest` | Hand-calculated FAO-56 cases, plus fake registry and weather for every failure path |
 | frontend | `npm test`, `npm run lint`, `npm run build` | Vitest for `src/lib`, ESLint, and a type-checked production build |
+| frontend, in a browser | `npm run test:ui` | Playwright: the grower's path in Chromium, on its own stack with a fake Open-Meteo and no AWS |
 
 No test calls a real external service.
 
-CI runs the four suites above on every pull request into `main`. `tests/e2e` needs the live stack, so it does not run in CI.
+### CI/CD
 
-Merging into `main` deploys it to AWS automatically (the `deploy` workflow; see [deploy/README.md](deploy/README.md)).
+Every pull request into `main` must pass these GitHub Actions jobs before it can merge:
+
+- **Tests:** the suites above, in parallel. The three Python services run in random order and must keep 100% line and branch coverage; the registry runs on both SQLite and PostgreSQL. A run fails if any API route has no test.
+- **Browser test:** the Playwright test, in its own job.
+- **Dependency audit:** `uv audit` and `npm audit`, failing only on critical advisories ([ci/audit](ci/audit/README.md)).
+
+Merging into `main` deploys that commit to AWS and checks that every service answers. Re-running an older green deploy rolls back to its commit. `tests/e2e` needs the live stack, so it does not run in CI.
+
+The evidence, with run links and the rollback demo, is in [docs/pr/p3.md](docs/pr/p3.md).
 
 ### Performance
 
@@ -130,7 +140,7 @@ Method, scripts and full tables are in each service README.
 
 ## Deployment
 
-Production runs on a single AWS EC2 instance (Ubuntu 24.04): one systemd unit per service, all under a dedicated `agropilot` system account, with PostgreSQL on the same host. Only the web app is public; the internal services listen on localhost and the registry API is restricted by IP.
+Production runs on a single AWS EC2 instance (Ubuntu 24.04): one systemd unit per service, all under a dedicated `agropilot` system account, with PostgreSQL in a Docker container on the same host and plot photos in S3. Only the web app is public, at <http://52.73.120.88:3000> (the course stops the instance at times, so it may be down); the other three services listen on localhost.
 
 Setup, operations and lessons from the first deploy are in [deploy/README.md](deploy/README.md).
 
@@ -143,6 +153,8 @@ services/
   planner-service/     FAO-56 irrigation planner
   frontend/            Next.js web app
 deploy/                EC2 setup, systemd units, update script
+ci/audit/              the dependency audit gates, with fixtures and tests
+.github/workflows/     CI per service, and the deploy
 docs/                  QA reports, requirement checks, test plan, judgment log
 DECISIONS.md           every design decision and who made it
 AGENTS.md              working rules for coding agents in this repo
@@ -159,7 +171,7 @@ AGENTS.md              working rules for coding agents in this repo
 
 ## About this project
 
-AgroPilot is built as the course project for [OzVeruach26](https://github.com/alonitac/OzVeruach26), in stages: P1 delivered the registry API, P2 added PostgreSQL, the weather and planner services, the frontend and the AWS deployment. It is developed with an AI coding agent under a simple rule: the owner decides, the agent builds and supplies the information to decide well. [AGENTS.md](AGENTS.md) holds the working rules.
+AgroPilot is built as the course project for [OzVeruach26](https://github.com/alonitac/OzVeruach26), in stages: P1 delivered the registry API, P2 added PostgreSQL, the weather and planner services, the frontend and the AWS deployment, P3 added CI/CD for the full stack and plot photos in S3. It is developed with an AI coding agent under a simple rule: the owner decides, the agent builds and supplies the information to decide well. [AGENTS.md](AGENTS.md) holds the working rules.
 
 ## Acknowledgements
 
