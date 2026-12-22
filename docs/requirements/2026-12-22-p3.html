@@ -61,7 +61,6 @@
 
   <h2>Needs the owner</h2>
   <ul class="owner">
-    <li><b>North block has no photo on the live site.</b> The photo row went with the old database (O169); the object is still in the bucket. Uploading it again restores it.</li>
     <li><b>QA-5, QA-6, QA-10</b> (low) were left open by choice. None breaks a requirement.</li>
   </ul>
 
@@ -82,7 +81,7 @@
         <tr><td class="id">D9</td><td>Topology: frontend :3000 public, planner/weather/registry on 127.0.0.1, Elastic IP</td><td><span class="pill met">Met</span></td><td><code>deploy/systemd/*.service</code> <code>--host 127.0.0.1</code>; O153 (52.73.120.88), O154 (8000 closed), O165</td></tr>
         <tr><td class="id">D10</td><td>Instance keeps the S3 role; pipeline writes <code>AWS_S3_BUCKET</code>, <code>AWS_REGION</code>, no access keys</td><td><span class="pill met">Met</span></td><td><code>deploy.yaml</code> vars, <code>update.sh</code> <code>check_s3_settings</code>; role named <code>tomer-k-agropilot-registry</code> since the task's name was taken (O158); real upload checked (A85)</td></tr>
         <tr><td class="id">D11</td><td>Show once: merge a breaking deploy, re-run the last green one, confirm commit and <code>/health</code></td><td><span class="pill met">Met</span></td><td>PR #32 broke it (<a href="https://github.com/Tomer232/ArgoPilotApp/actions/runs/46262206664">46262206664</a> red), re-run <a href="https://github.com/Tomer232/ArgoPilotApp/actions/runs/46261977622">46261977622</a> attempt 2 green, PR #33 fixed main; <code>docs/pr/p3.md</code> "Rollback demo"</td></tr>
-        <tr><td class="id">D12</td><td>Open <code>http://&lt;elastic-ip&gt;:3000</code> and read today's plan for North block</td><td><span class="pill met">Met</span></td><td>Read on 2026-11-29: <code>docs/images/p3/north-block-375.png</code>, <code>north-block-desktop.png</code>. Live again on 2026-12-22: "No irrigation today" at the Elastic IP</td></tr>
+        <tr><td class="id">D12</td><td>Open <code>http://&lt;elastic-ip&gt;:3000</code> and read today's plan for North block</td><td><span class="pill met">Met</span></td><td>Read on 2026-11-29: <code>docs/images/p3/north-block-375.png</code>, <code>north-block-desktop.png</code>. Live again on 2026-12-22: "No irrigation today" at the Elastic IP, with the plot photo (uploaded again through the site, same bytes)</td></tr>
       </tbody>
     </table>
   </div>
