@@ -1,0 +1,70 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  AgroPilot (tomer.k): starts our EC2 instance after the course's 08:00 and 16:00 stops.
+  One EventBridge Scheduler schedule and the role it uses. Nothing else.
+
+# The course stops every instance at 08:00, 16:00 and 01:00 Israel time. The schedule starts
+# ours again after the 08:00 and 16:00 stops; it stays off from 01:00 to the morning.
+# Off switch: update the stack with State=DISABLED, or delete the stack.
+
+Parameters:
+  InstanceId:
+    Type: String
+    Default: i-0547647c9f0195866
+    Description: The one instance the schedule may start.
+  State:
+    Type: String
+    Default: ENABLED
+    AllowedValues: [ENABLED, DISABLED]
+    Description: DISABLED keeps the schedule but stops it from firing.
+
+Resources:
+  # The role EventBridge Scheduler takes on when the schedule fires.
+  # It can do one thing: start our instance.
+  StartRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: tomer.k-agropilot-keep-server-on
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: scheduler.amazonaws.com
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+      Policies:
+        - PolicyName: start-our-instance
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: ec2:StartInstances
+                Resource: !Sub arn:aws:ec2:${AWS::Region}:${AWS::AccountId}:instance/${InstanceId}
+      Tags:
+        - Key: Owner
+          Value: tomer.k
+        - Key: Project
+          Value: agropilot
+
+  # 08:10 and 16:10 Israel time, summer and winter, with a second try at 08:40 and 16:40
+  # in case the course's stop was still in progress. Starting a running instance changes nothing.
+  StartSchedule:
+    Type: AWS::Scheduler::Schedule
+    Properties:
+      Name: tomer-k-agropilot-keep-server-on
+      Description: Start the AgroPilot instance after the course's 08:00 and 16:00 stops.
+      ScheduleExpression: cron(10,40 8,16 * * ? *)
+      ScheduleExpressionTimezone: Asia/Jerusalem
+      State: !Ref State
+      FlexibleTimeWindow:
+        Mode: "OFF"
+      Target:
+        Arn: arn:aws:scheduler:::aws-sdk:ec2:startInstances
+        RoleArn: !GetAtt StartRole.Arn
+        Input: !Sub '{"InstanceIds": ["${InstanceId}"]}'
+        RetryPolicy:
+          MaximumRetryAttempts: 5
+          MaximumEventAgeInSeconds: 900
