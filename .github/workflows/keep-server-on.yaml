@@ -1,0 +1,46 @@
+name: keep-server-on
+
+# The course stops every instance at 08:00, 16:00 and 01:00 Israel time. This starts ours
+# again after the 08:00 and 16:00 stops; it stays off from 01:00 to the morning (O170).
+# Off switch: set the repository variable KEEP_SERVER_ON to anything but "true".
+
+on:
+  schedule:
+    # UTC: 08:10 and 16:10 in Israel (winter time), and a second try 30 minutes later,
+    # because GitHub can start a scheduled run late or skip it.
+    - cron: "10,40 6,14 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+env:
+  AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+  AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+  AWS_DEFAULT_REGION: ${{ vars.AWS_REGION }}
+  EC2_INSTANCE_ID: ${{ vars.EC2_INSTANCE_ID }}
+
+jobs:
+  start:
+    if: vars.KEEP_SERVER_ON == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Start the instance if it is stopped
+        run: |
+          state="$(aws ec2 describe-instances --instance-ids "$EC2_INSTANCE_ID" \
+            --query 'Reservations[0].Instances[0].State.Name' --output text)"
+          echo "Instance state: $state"
+          case "$state" in
+            stopped) aws ec2 start-instances --instance-ids "$EC2_INSTANCE_ID" > /dev/null ;;
+            pending | running) ;;
+            *) echo "Instance is $state, it can't be started."; exit 1 ;;
+          esac
+          aws ec2 wait instance-running --instance-ids "$EC2_INSTANCE_ID"
+
+      - name: Wait until the website answers
+        run: |
+          host="$(aws ec2 describe-instances --instance-ids "$EC2_INSTANCE_ID" \
+            --query 'Reservations[0].Instances[0].PublicIpAddress' --output text)"
+          curl -fsS -o /dev/null -w "website: %{http_code}\n" --max-time 10 \
+            --retry 20 --retry-delay 10 --retry-all-errors "http://$host:3000/"
