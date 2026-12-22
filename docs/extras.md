@@ -170,7 +170,7 @@ Each entry: what it is, why we made it, where it lives, and how to run it.
 
 ## Starting the server after the course's daily stops
 
-- **What:** a scheduled workflow that starts our EC2 instance after the course's 08:00 and 16:00 stops and waits until the website answers (O170).
+- **What:** an EventBridge Scheduler schedule in AWS that starts our EC2 instance after the course's 08:00 and 16:00 stops (O171; it replaced the `keep-server-on` workflow, O170).
 - **Why:** the site should be up when a reviewer opens it; the course stops every instance three times a day.
-- **Where:** `.github/workflows/keep-server-on.yaml`.
-- **Run:** by itself while the repository variable `KEEP_SERVER_ON` is `true`; by hand from the Actions tab, "Run workflow".
+- **Where:** `deploy/keep-server-on.yaml`, the CloudFormation template of the stack `tomer-k-agropilot-keep-server-on`.
+- **Run:** by itself while the schedule is `ENABLED` (the stack's `State` parameter).
