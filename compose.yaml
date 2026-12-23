@@ -41,5 +41,19 @@ services:
       - registry
       - weather
 
+  frontend:
+    image: ${DOCKERHUB_USER}/frontend:v1
+    env_file: ./services/frontend/.env.local
+    environment:
+      REGISTRY_URL: http://registry:8000
+      WEATHER_URL: http://weather:8001
+      PLANNER_URL: http://planner:8002
+    ports:
+      - "3000:3000" # every address: the grower opens it from a phone
+    depends_on:
+      - registry
+      - weather
+      - planner
+
 volumes:
   pgdata:
