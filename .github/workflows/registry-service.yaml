@@ -3,6 +3,8 @@ name: registry-service
 on:
   pull_request:
     branches: [main]
+  push:
+    branches: [main]
 
 jobs:
   # The same suite twice: on SQLite, which developers use, and on PostgreSQL, like production.
@@ -121,3 +123,52 @@ jobs:
       - name: Gate unit tests
         working-directory: .
         run: uv run --with pytest pytest -q ci/audit
+
+  # The image builds, starts, and answers /health within 30 seconds.
+  registry-image:
+    name: registry-image
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    services:
+      postgres:
+        image: postgres:17.12
+        env:
+          POSTGRES_PASSWORD: test # a throwaway database, reachable only from this job
+          POSTGRES_DB: registry
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d registry"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 15
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build the image
+        run: docker build -t registry-service:ci services/registry-service
+
+      # On the runner's own network, so 127.0.0.1 is the runner, where PostgreSQL listens.
+      - name: Run it in the background
+        run: >-
+          docker run -d --name registry --network host
+          -e DATABASE_URL=postgresql+psycopg://postgres:test@127.0.0.1:5432/registry
+          registry-service:ci
+
+      - name: Wait for /health
+        run: |
+          timeout 30 bash -c 'until curl -fs http://127.0.0.1:8000/health; do sleep 1; done' \
+            || { docker logs registry; exit 1; }
+
+      # Only after a merge to main, and only if the image just passed the check above.
+      - name: Push the image to Docker Hub
+        if: github.event_name == 'push'
+        env:
+          IMAGE: ${{ vars.DOCKERHUB_USERNAME }}/registry-service:${{ github.sha }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          echo "$DOCKERHUB_TOKEN" | docker login -u "${{ vars.DOCKERHUB_USERNAME }}" --password-stdin
+          docker tag registry-service:ci "$IMAGE"
+          docker push "$IMAGE"
