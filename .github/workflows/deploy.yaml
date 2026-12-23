@@ -22,8 +22,30 @@ env:
   EC2_SG_ID: ${{ vars.EC2_SG_ID }}
 
 jobs:
+  # Every image exists on Docker Hub, tagged with this commit, before the server is touched.
+  images:
+    name: image (${{ matrix.image }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      matrix:
+        image: [registry-service, weather-service, planner-service, frontend]
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build and push
+        env:
+          IMAGE: ${{ vars.DOCKERHUB_USERNAME }}/${{ matrix.image }}:${{ github.sha }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          echo "$DOCKERHUB_TOKEN" | docker login -u "${{ vars.DOCKERHUB_USERNAME }}" --password-stdin
+          docker build -t "$IMAGE" "services/${{ matrix.image }}"
+          docker push "$IMAGE"
+
   deploy:
     name: deploy
+    needs: images
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
@@ -75,16 +97,23 @@ jobs:
       - name: Deploy this commit
         env:
           DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
+          DOCKERHUB_USER: ${{ vars.DOCKERHUB_USERNAME }}
           AWS_S3_BUCKET: ${{ vars.AWS_S3_BUCKET }}
           AWS_REGION: ${{ vars.AWS_REGION }}
         run: |
           ssh_options=(-i ~/.ssh/deploy.pem -o BatchMode=yes)
+          # The server gets no code: only the script, compose.yaml and the settings that are not secret.
+          mkdir bundle
+          cp compose.yaml deploy/update.sh bundle/
+          cp services/weather-service/.env.example bundle/weather.env
+          cp services/planner-service/.env.example bundle/planner.env
+          cp services/frontend/.env.example bundle/frontend.env
           ssh "${ssh_options[@]}" "ubuntu@$EC2_HOST" 'mkdir -p /tmp/agropilot-deploy'
-          scp "${ssh_options[@]}" deploy/setup.sh deploy/update.sh "ubuntu@$EC2_HOST:/tmp/agropilot-deploy/"
-          # The password goes on stdin. The bucket and region are not secrets: they go
-          # in sudo's environment, and update.sh checks their shape before using them.
+          scp "${ssh_options[@]}" bundle/* "ubuntu@$EC2_HOST:/tmp/agropilot-deploy/"
+          # The password goes on stdin. The rest is not secret: it goes in sudo's
+          # environment, and update.sh checks its shape before using it.
           printf '%s' "$DB_PASSWORD" | ssh "${ssh_options[@]}" "ubuntu@$EC2_HOST" \
-            "sudo AWS_S3_BUCKET='$AWS_S3_BUCKET' AWS_REGION='$AWS_REGION' bash /tmp/agropilot-deploy/update.sh '$GITHUB_SHA'"
+            "sudo DOCKERHUB_USER='$DOCKERHUB_USER' AWS_S3_BUCKET='$AWS_S3_BUCKET' AWS_REGION='$AWS_REGION' bash /tmp/agropilot-deploy/update.sh '$GITHUB_SHA'"
 
       - name: Close SSH
         if: always() && env.SSH_RULE_ID != ''

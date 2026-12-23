@@ -3,8 +3,6 @@ name: registry-service
 on:
   pull_request:
     branches: [main]
-  push:
-    branches: [main]
 
 jobs:
   # The same suite twice: on SQLite, which developers use, and on PostgreSQL, like production.
@@ -161,14 +159,3 @@ jobs:
         run: |
           timeout 30 bash -c 'until curl -fs http://127.0.0.1:8000/health; do sleep 1; done' \
             || { docker logs registry; exit 1; }
-
-      # Only after a merge to main, and only if the image just passed the check above.
-      - name: Push the image to Docker Hub
-        if: github.event_name == 'push'
-        env:
-          IMAGE: ${{ vars.DOCKERHUB_USERNAME }}/registry-service:${{ github.sha }}
-          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
-        run: |
-          echo "$DOCKERHUB_TOKEN" | docker login -u "${{ vars.DOCKERHUB_USERNAME }}" --password-stdin
-          docker tag registry-service:ci "$IMAGE"
-          docker push "$IMAGE"
