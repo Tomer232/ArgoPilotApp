@@ -140,7 +140,7 @@ Method, scripts and full tables are in each service README.
 
 ## Deployment
 
-Production runs on a single AWS EC2 instance (Ubuntu 24.04): one systemd unit per service, all under a dedicated `agropilot` system account, with PostgreSQL in a Docker container on the same host and plot photos in S3. Only the web app is public, at <http://52.73.120.88:3000> (the course stops the instance at times, so it may be down); the other three services listen on localhost.
+Production runs on a single AWS EC2 instance (Ubuntu 24.04): the four services and PostgreSQL run as Docker containers from [compose.yaml](compose.yaml), with plot photos in S3. No service runs as root. Only the web app is public, at <http://52.73.120.88:3000> (the course stops the instance at times, so it may be down); the other three services listen on localhost.
 
 Setup, operations and lessons from the first deploy are in [deploy/README.md](deploy/README.md).
 
@@ -152,7 +152,7 @@ services/
   weather-service/     forecast API over Open-Meteo
   planner-service/     FAO-56 irrigation planner
   frontend/            Next.js web app
-deploy/                EC2 setup, systemd units, update script
+deploy/                the EC2 deploy script and how to operate it
 ci/audit/              the dependency audit gates, with fixtures and tests
 .github/workflows/     CI per service, and the deploy
 docs/                  QA reports, requirement checks, test plan, judgment log

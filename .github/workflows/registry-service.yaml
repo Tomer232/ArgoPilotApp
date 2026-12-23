@@ -17,7 +17,7 @@ jobs:
           - database: sqlite
             postgres_image: "" # an empty image name starts no container
           - database: postgres
-            postgres_image: postgres:17.12 # the version production runs (deploy/setup.sh)
+            postgres_image: postgres:17.12 # the version production runs (compose.yaml)
     defaults:
       run:
         working-directory: services/registry-service
