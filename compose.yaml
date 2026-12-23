@@ -1,0 +1,89 @@
+# The whole system: `docker compose up -d` on a laptop, and the same file on EC2 (deploy/README.md).
+# Settings: a .env next to this file (POSTGRES_PASSWORD, DOCKERHUB_USER, and TAG on EC2),
+# and one per service.
+name: agropilot
+
+services:
+  db:
+    image: postgres:17.12
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: registry
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: registry
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      # Over TCP: the temporary server of the very first start listens on the socket only.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U registry -d registry"]
+      interval: 2s
+      retries: 15
+
+  registry:
+    image: ${DOCKERHUB_USER}/registry-service:${TAG:-v2}
+    restart: unless-stopped
+    env_file: ./services/registry-service/.env
+    environment:
+      DATABASE_URL: postgresql+psycopg://registry:${POSTGRES_PASSWORD}@db:5432/registry?connect_timeout=3&options=-c%20statement_timeout%3D5000
+    ports:
+      - "127.0.0.1:8000:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=5)"]
+      start_period: 30s
+      start_interval: 1s
+    depends_on:
+      db:
+        condition: service_healthy
+
+  weather:
+    image: ${DOCKERHUB_USER}/weather-service:${TAG:-v2}
+    restart: unless-stopped
+    env_file: ./services/weather-service/.env
+    ports:
+      - "127.0.0.1:8001:8001"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health', timeout=5)"]
+      start_period: 30s
+      start_interval: 1s
+
+  planner:
+    image: ${DOCKERHUB_USER}/planner-service:${TAG:-v2}
+    restart: unless-stopped
+    env_file: ./services/planner-service/.env
+    environment:
+      REGISTRY_URL: http://registry:8000
+      WEATHER_URL: http://weather:8001
+    ports:
+      - "127.0.0.1:8002:8002"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8002/health', timeout=5)"]
+      start_period: 30s
+      start_interval: 1s
+    depends_on:
+      registry:
+        condition: service_healthy
+      weather:
+        condition: service_healthy
+
+  frontend:
+    image: ${DOCKERHUB_USER}/frontend:${TAG:-v2}
+    restart: unless-stopped
+    env_file: ./services/frontend/.env.local
+    environment:
+      REGISTRY_URL: http://registry:8000
+      WEATHER_URL: http://weather:8001
+      PLANNER_URL: http://planner:8002
+    ports:
+      - "3000:3000" # every address: the grower opens it from a phone
+    healthcheck:
+      # /soils asks only the registry; the overview would also ask for every plot's forecast.
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/soils').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      start_period: 30s
+      start_interval: 1s
+    depends_on:
+      planner:
+        condition: service_healthy
+
+volumes:
+  pgdata:
+    name: agropilot-pgdata # the volume production already had before Compose

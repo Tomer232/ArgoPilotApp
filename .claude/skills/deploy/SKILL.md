@@ -1,6 +1,6 @@
 ---
 name: deploy
-description: Deploy the current main of AgroPilot to our EC2 instance (i-0547647c9f0195866) in the shared course AWS account. Checks the work is merged (clean tree, local main equals origin/main), runs every test suite with the test skill's run-all.sh and, if one fails, says which and why and reruns the failed tests once, then deploys through the GitHub Actions `deploy` workflow (merge to main, or a manual run) and checks the server runs origin/main. Touches no other AWS resource, ever. Use whenever the user says "/deploy", "deploy", "ship it", "push it to AWS", "update the server", "put main on EC2", or asks to get the latest version live, even if they only say "release".
+description: Deploy the current main of AgroPilot to our EC2 instance (i-0547647c9f0195866) in the shared course AWS account. Checks the work is merged (clean tree, local main equals origin/main), runs every test suite with the test skill's run-all.sh and, if one fails, says which and why and reruns the failed tests once, then deploys with Docker Compose through the GitHub Actions `deploy` workflow (merge to main, or a manual run) and checks the server runs origin/main. Touches no other AWS resource, ever. Use whenever the user says "/deploy", "deploy", "ship it", "push it to AWS", "update the server", "put main on EC2", or asks to get the latest version live, even if they only say "release".
 ---
 
 # deploy
@@ -75,21 +75,23 @@ The public IP is the Elastic IP `52.73.120.88` and stays the same after a stop a
 
 ## 4. Deploy
 
-Merging into `main` deploys by itself: the `deploy` workflow (`.github/workflows/deploy.yaml`) runs on every push to `main`. It copies `deploy/setup.sh` and `deploy/update.sh` from the runner's checkout of the merged commit to the server and runs them over SSH, with the database password piped on stdin and the photo bucket and region in the environment. `update.sh` fetches the run's own sha, installs the packages, seeds the Docker PostgreSQL only when its `registry` database is empty, then restarts the four services.
+Merging into `main` deploys by itself: the `deploy` workflow (`.github/workflows/deploy.yaml`) runs on every push to `main`. It builds the four images and pushes them to Docker Hub tagged with the commit, copies `compose.yaml`, `deploy/update.sh` and the non-secret settings to the server, and runs `update.sh` over SSH with the database password on stdin. `update.sh` pulls the images, starts the stack with `docker compose up --wait` and seeds the database only when it is empty (O174).
 
 1. Merge the PR once its required checks pass, only after the owner says so.
 2. Watch the run: `gh.exe run watch $(gh.exe run list --workflow deploy.yaml --limit 1 --json databaseId --jq '.[0].databaseId') --exit-status`.
-3. Deploy without a merge (for example after the course stopped and restarted the instance): `gh.exe workflow run deploy.yaml --ref main`, then watch it as above. `--ref <branch>` also works (update.sh fetches that run's sha), but this skill deploys `main` only, unless the owner asks for a branch in plain words.
-4. Roll back: re-run an older successful `deploy` run, `gh.exe run rerun <run id>`. It works only for commits that already contain these scripts; a commit from before the Docker PostgreSQL switch (P3) would not match the server and must not be rolled back to.
+3. Deploy without a merge (for example after the course stopped and restarted the instance): `gh.exe workflow run deploy.yaml --ref main`, then watch it as above. `--ref <branch>` also works (it builds and deploys that branch's commit), but this skill deploys `main` only, unless the owner asks for a branch in plain words.
+4. Roll back: re-run an older successful `deploy` run, `gh.exe run rerun <run id>`. Only a commit that already deploys with Compose (O174). **Never** re-run an older one while the stack is up: it would start a second PostgreSQL on the same volume.
 
 If a run fails, read its log (`gh.exe run view <run id> --log-failed`), quote the last lines and report. Stop.
 
 ### Emergency fallback (only if GitHub Actions is down)
 
-Run it on the server, so the password never leaves it. The scripts are copied to `/tmp` first, because `update.sh` resets the clone it would otherwise be running from. SSH in (port 22 is open to the owner's laptop IP only), then:
+SSH in (port 22 is open to the owner's laptop IP only). This moves the server to a commit whose images are already on Docker Hub; the settings files and the password stay as they are:
 
 ```bash
-sudo cp /opt/agropilot/app/deploy/setup.sh /opt/agropilot/app/deploy/update.sh /tmp/ && sudo sed -n 's#^DATABASE_URL=.*://[^:]*:\([^@]*\)@.*#\1#p' /opt/agropilot/app/services/registry-service/.env | sudo AWS_S3_BUCKET=tomer-k-agropilot-photos AWS_REGION=us-east-1 bash /tmp/update.sh <sha>
+cd /opt/agropilot/stack
+sudo sed -i 's/^TAG=.*/TAG=<sha>/' .env
+sudo docker compose up -d --wait
 ```
 
 ## 5. Check
@@ -100,7 +102,7 @@ The run's summary shows the commit and the link. Then:
 curl -s -o /dev/null -w '%{http_code}\n' --max-time 10 http://<ip>:3000/
 ```
 
-Done means: the `deploy` run is green, its commit equals `origin/main`'s (`update.sh` itself checks that the server's `HEAD` equals the sha it was given), and the app answers 200 on port 3000 from this machine. The registry (8000) is on 127.0.0.1 only and is not reachable from here (O154); `update.sh` already checked it on the server. The security group should have no `github-deploy-*` rule afterwards.
+Done means: the `deploy` run is green, its commit equals `origin/main`'s (the images it runs are tagged with that sha), and the app answers 200 on port 3000 from this machine. The registry (8000) is on 127.0.0.1 only and is not reachable from here (O154); `update.sh` already checked it on the server. The security group should have no `github-deploy-*` rule afterwards.
 
 ## Report
 
