@@ -40,7 +40,7 @@ export function TodayRecommendation({ plan, query, cropName }: { plan: Plan; que
       <div className="grid gap-6 p-4 sm:p-5 md:grid-cols-[minmax(0,1fr)_auto_17rem]">
         <PendingArea>
           {irrigate ? <WaterToday day={today} /> : <NoIrrigationToday />}
-          <DripFacts plan={plan} today={today} />
+          <DripFacts plan={plan} />
         </PendingArea>
         <PendingArea className="justify-self-center pr-8">
           <SoilColumn day={today} triggerPct={plan.trigger_pct} />
@@ -56,21 +56,15 @@ export function TodayRecommendation({ plan, query, cropName }: { plan: Plan; que
   );
 }
 
-/** How long the drip system takes to fill the bucket from the trigger to full, today. */
-function refillMinutes(plan: Plan, today: PlanDay): number {
-  const refillMm = (today.bucket_capacity_mm * (100 - plan.trigger_pct)) / 100;
-  return (refillMm / plan.drip_mm_per_hour) * 60;
-}
-
 /** Under the answer: the drip system's rate, how long a refill from the trigger takes, and the 24 h spread. */
-function DripFacts({ plan, today }: { plan: Plan; today: PlanDay }) {
+function DripFacts({ plan }: { plan: Plan }) {
   return (
     <div className="mt-4 grid gap-1 text-xs text-muted-foreground">
       {plan.drip_mm_per_hour > 0 ? (
         <p>
           Drip rate <span className="font-medium text-foreground">{plan.drip_mm_per_hour} mm/h</span>
           {" · "}refill from {plan.trigger_pct}% to full{" "}
-          <span className="font-medium text-foreground">{formatDuration(refillMinutes(plan, today))}</span>
+          <span className="font-medium text-foreground">{formatDuration(plan.refill_minutes)}</span>
         </p>
       ) : (
         // The planner rounds the rate to 2 decimals, so a very slow drip arrives as 0 (QA-2).

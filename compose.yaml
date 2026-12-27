@@ -3,10 +3,18 @@
 # and one per service.
 name: agropilot
 
+# At most 30 MB of logs per container: the disk also holds the database (O176).
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: "3"
+
 services:
   db:
     image: postgres:17.12
     restart: unless-stopped
+    logging: *logging
     environment:
       POSTGRES_USER: registry
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
@@ -22,6 +30,7 @@ services:
   registry:
     image: ${DOCKERHUB_USER}/registry-service:${TAG:-v2}
     restart: unless-stopped
+    logging: *logging
     env_file: ./services/registry-service/.env
     environment:
       DATABASE_URL: postgresql+psycopg://registry:${POSTGRES_PASSWORD}@db:5432/registry?connect_timeout=3&options=-c%20statement_timeout%3D5000
@@ -38,6 +47,7 @@ services:
   weather:
     image: ${DOCKERHUB_USER}/weather-service:${TAG:-v2}
     restart: unless-stopped
+    logging: *logging
     env_file: ./services/weather-service/.env
     ports:
       - "127.0.0.1:8001:8001"
@@ -49,6 +59,7 @@ services:
   planner:
     image: ${DOCKERHUB_USER}/planner-service:${TAG:-v2}
     restart: unless-stopped
+    logging: *logging
     env_file: ./services/planner-service/.env
     environment:
       REGISTRY_URL: http://registry:8000
@@ -68,6 +79,7 @@ services:
   frontend:
     image: ${DOCKERHUB_USER}/frontend:${TAG:-v2}
     restart: unless-stopped
+    logging: *logging
     env_file: ./services/frontend/.env.local
     environment:
       REGISTRY_URL: http://registry:8000

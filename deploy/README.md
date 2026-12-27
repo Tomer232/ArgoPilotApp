@@ -73,7 +73,7 @@ If the repositories on Docker Hub become private, the server must log in before 
 
 ## The move from systemd (O174)
 
-The first Compose deploy on a server that ran the systemd version dumps the database to `/root/before-compose.dump`, removes the four units and the `agropilot-postgres` container, and starts the stack on the same volume (`retire_old_setup` in `update.sh`). On any other server that function does nothing. Compose then warns that the volume "was not created by Docker Compose"; this is expected. The old code in `/opt/agropilot/app`, `uv` and Node.js stay on the server, unused.
+The first Compose deploy on a server that ran the systemd version dumps the database to `/root/before-compose.dump`, removes the four units and the `agropilot-postgres` container, and starts the stack on the same volume (`retire_old_setup` in `update.sh`). On any other server that function does nothing. Compose then warns that the volume "was not created by Docker Compose"; this is expected. On 2026-12-27 the old code in `/opt/agropilot/app` and `/opt/agropilot/postgres.env` were deleted by hand, because they still held a database password (O178). `uv` and Node.js stay on the server, unused.
 
 ## Operate
 

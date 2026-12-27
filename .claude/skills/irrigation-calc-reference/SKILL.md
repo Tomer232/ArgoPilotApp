@@ -93,6 +93,7 @@ Start with step 0, once. Then, for each forecast day in order (FAO Ch. 8 water b
   A **capped** day has `run_minutes` exactly 1440 (24 h): the formula gives 1440 on paper, but float noise
   could make `ceil` give 1441, so the planner sets 1440 itself when `capped`.
 - Shortcut, the same number: `run_minutes = ceil(irrigation_mm x row_spacing_m x emitter_spacing_m / flow_lph x 60)`.
+- `refill_minutes`: the same formula for `TAW x (100 - trigger_pct) / 100` mm, from the trigger to full with today's bucket (O175).
 
 ## Rounding (A60)
 

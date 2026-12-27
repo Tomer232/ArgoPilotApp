@@ -144,6 +144,11 @@ def run_minutes(irrigation_mm: float, plot: PlotInputs) -> int:
     return round_up(litres / (emitters * plot.flow_lph) * 60)
 
 
+def refill_minutes(bucket_capacity_mm: float, trigger_pct: float, plot: PlotInputs) -> int:
+    """How long the drip system takes to fill the bucket from the trigger to full, rounded up."""
+    return run_minutes(bucket_capacity_mm * (100 - trigger_pct) / 100, plot)
+
+
 # --- The plan -------------------------------------------------------------------------
 
 

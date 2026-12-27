@@ -28,6 +28,7 @@ export type Plan = {
   trigger_pct: number;
   crop_trigger_pct: number;
   drip_mm_per_hour: number;
+  refill_minutes: number;
   forecast_fetched_at: string;
   days: PlanDay[];
 };
