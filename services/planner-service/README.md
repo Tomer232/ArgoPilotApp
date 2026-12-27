@@ -47,6 +47,7 @@ uv run uvicorn main:app --port 8002
   "trigger_pct": 50.0,
   "crop_trigger_pct": 60.0,
   "drip_mm_per_hour": 1.67,
+  "refill_minutes": 2205,
   "forecast_fetched_at": "2026-11-16T17:35:55Z",
   "days": [
     {
@@ -74,6 +75,7 @@ uv run uvicorn main:app --port 8002
 | `trigger_pct` | The trigger used, in percent of TAW (the request's value, 50 when none was given) |
 | `crop_trigger_pct` | The crop's own trigger from FAO Table 22 (tomato 60, bell pepper 70) |
 | `drip_mm_per_hour` | What the plot's drip system gives per hour: `flow_lph / (row_spacing_m x emitter_spacing_m)` |
+| `refill_minutes` | How long the drip system takes to fill today's bucket from the trigger to full, from the exact drip rate, rounded up (O175) |
 | `forecast_fetched_at` | When weather-service got this forecast from its provider (UTC) |
 | `date` | The day (the plot's local date) |
 | `et0_mm` | ET0 from the forecast: water a standard grass field loses that day |

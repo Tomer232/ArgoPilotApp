@@ -20,6 +20,7 @@ from engine import (
     WeatherDay,
     drip_mm_per_hour,
     plan_days,
+    refill_minutes,
     round_half_up,
 )
 from errors import NotFoundError, UnavailableError
@@ -65,6 +66,7 @@ class Plan(BaseModel):
     trigger_pct: float  # the trigger used, percent of TAW
     crop_trigger_pct: float  # the crop's own trigger (FAO Table 22)
     drip_mm_per_hour: float  # what the plot's drip system gives per hour
+    refill_minutes: int  # from the trigger to full with today's bucket
     forecast_fetched_at: str
     days: list[PlanDayOut]
 
@@ -131,6 +133,7 @@ def get_plan(
     )
     # The forecast is stale as a whole, so every day carries its flag (FR-2.13).
     weather = [WeatherDay(d.date, d.et0_mm, d.rain_mm, forecast.stale) for d in forecast.days]
+    plan = plan_days(inputs, weather, start_pct, trigger_pct)
     return Plan(
         plot_id=plot_id,
         crop_id=plot.crop_id,
@@ -139,6 +142,7 @@ def get_plan(
         trigger_pct=trigger_pct,
         crop_trigger_pct=crop.trigger_pct,
         drip_mm_per_hour=round_half_up(drip_mm_per_hour(inputs), 2),
+        refill_minutes=refill_minutes(plan[0].bucket_capacity_mm, trigger_pct, inputs),
         forecast_fetched_at=forecast.fetched_at,
-        days=[rounded(day) for day in plan_days(inputs, weather, start_pct, trigger_pct)],
+        days=[rounded(day) for day in plan],
     )

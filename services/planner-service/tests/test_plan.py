@@ -209,7 +209,7 @@ def test_response_has_exactly_the_agreed_fields(client, services):
     body = client.get(PLAN_URL).json()
     assert set(body) == {
         "plot_id", "crop_id", "soil_id", "start_pct", "trigger_pct", "crop_trigger_pct",
-        "drip_mm_per_hour", "forecast_fetched_at", "days",
+        "drip_mm_per_hour", "refill_minutes", "forecast_fetched_at", "days",
     }
     assert set(body["days"][0]) == {
         "date", "et0_mm", "rain_mm", "kc", "stage", "need_mm", "irrigation_mm", "capped",
@@ -268,6 +268,18 @@ def test_trigger_pct_defaults_to_50_and_the_crops_value_is_returned(client, serv
     assert body["drip_mm_per_hour"] == 1.67
     assert body["days"][0]["trigger_mm"] == 61.25
     assert body["days"][0]["capped"] is False
+
+
+def test_refill_minutes_uses_the_exact_drip_rate(client, services):
+    """North block: half of 122.5 mm at 1.0 / (1.5 x 0.4) = 1.6667 mm/h is exactly 2205 min.
+    The rounded 1.67 mm/h would give 2201 (QA-1 of 2026-12-27)."""
+    assert client.get(PLAN_URL).json()["refill_minutes"] == 2205
+
+
+def test_refill_minutes_follows_the_trigger(client, services):
+    """Trigger 80: 20 % of 122.5 mm is 24.5 mm, 882 min at 1.6667 mm/h."""
+    body = client.get(PLAN_URL, params={"trigger_pct": 80}).json()
+    assert body["refill_minutes"] == 882
 
 
 def test_trigger_pct_reaches_the_engine(client, services):
