@@ -22,7 +22,8 @@ The owner chose **safe only** (Y38): read anything, write only your own `QA-<dat
 | Photo bucket | `tomer-k-agropilot-photos`, reached by the instance role `tomer-k-agropilot-registry` |
 
 - **Confirm the caller first.** Before any other AWS call, run `sts` `GetCallerIdentity`; the `Arn` must be `arn:aws:iam::228281126655:user/tomer.k`. Anything else: stop and tell the owner.
-- AWS calls (AWS MCP tool `aws___run_script`; no AWS CLI in WSL) are read-only and always by id: `DescribeInstances` with `InstanceIds=["i-0547647c9f0195866"]`, `DescribeSecurityGroups` with `GroupIds=["sg-0bfad4ab93434f856"]`, and `HeadObject` on our bucket for your own QA plot's key. Never a call without an id, never a name or tag filter, never a write (no start, stop, reboot, rule change or S3 delete through AWS). If the instance is stopped, stop and suggest `/deploy`, which may start it.
+- **How to call AWS:** the AWS MCP tool `aws___run_script`. If it asks for a new sign-in, use the Windows AWS CLI, from `/mnt/c`: `"/mnt/c/Program Files/Amazon/AWSCLIV2/aws.exe" --profile turbobid-course --region us-east-1 ...` (its default profile is another account).
+- AWS calls are read-only and always by id: `DescribeInstances` with `InstanceIds=["i-0547647c9f0195866"]`, `DescribeSecurityGroups` with `GroupIds=["sg-0bfad4ab93434f856"]`, and `HeadObject` on our bucket for your own QA plot's key. Never a call without an id, never a name or tag filter, never a write (no start, stop, reboot, rule change or S3 delete through AWS). If the instance is stopped, stop and suggest `/deploy`, which may start it.
 - A classmate in the same account is also called Tomer (`tomer.f`, "tomerf"). Never touch a resource named or tagged `tomer.f`, `tomerf` or another student's name.
 - Everything else happens over SSH on our instance: `ssh -i ~/.ssh/tomer-us-east-1.pem -o BatchMode=yes ubuntu@<ip> '<command>'` (below: `ssh <ip>`).
 - Never print a secret: no `cat` of a `.env`, no `DATABASE_URL`, no password in the report. Check permissions and owners with `stat`/`ls -l`, and secret presence with `grep -c`.
@@ -32,8 +33,9 @@ The owner chose **safe only** (Y38): read anything, write only your own `QA-<dat
 ## 1. Know what is deployed
 
 1. `GetCallerIdentity` (must be `user/tomer.k`), then `DescribeInstances` by id: state and public IP (the Elastic IP `52.73.120.88`; anything else is a finding).
-2. `ssh <ip> "sudo docker ps --format '{{.Names}} {{.Image}}'"`: the tag of our four images is the deployed commit. Compare it with `git fetch origin && git rev-parse origin/main`. If they differ, say so in the report's header: you are testing what runs, not what's merged.
-3. Read what "correct" means: the task file's FR/NFR (`curl -s https://raw.githubusercontent.com/alonitac/OzVeruach26/main/tasks/<task>.md`), `DECISIONS.md` (Y29-Y31, O114-O116, O150-O158, O174 are the deploy's own rules; Y32 is superseded by O154), `deploy/README.md`, the services' READMEs, and the latest `docs/qa/` reports (old findings: are they still there in production?).
+2. **Check SSH before anything that needs it:** `ssh <ip> true`. Port 22 allows one address, and the laptop's changes with its network. If it times out, compare `curl -s https://checkip.amazonaws.com` with the port 22 rule. If they differ, stop and ask the owner to approve the new address; don't change the rule yourself. If the host key changed, stop and ask too. The repo is public, so never write the laptop's address in the report.
+3. `ssh <ip> "sudo docker ps --format '{{.Names}} {{.Image}}'"`: the tag of our four images is the deployed commit. Compare it with `git fetch origin && git rev-parse origin/main`. If they differ, say so in the report's header: you are testing what runs, not what's merged.
+4. Read what "correct" means: the task file's FR/NFR (`curl -s https://raw.githubusercontent.com/alonitac/OzVeruach26/main/tasks/<task>.md`), `DECISIONS.md` (Y29-Y31, O114-O116, O150-O158, O174 are the deploy's own rules; Y32 is superseded by O154), `deploy/README.md`, the services' READMEs, and the latest `docs/qa/` reports (old findings: are they still there in production?).
 
 Create the report now: `docs/qa/<YYYY-MM-DD>-live.md` from the `qa` skill's `references/report-template.md`, with the header line `Live: EC2 i-0547647c9f0195866 at <ip>, commit <hash> (origin/main <hash>)` instead of the stack line. Add each finding and each attack that held as you go.
 
@@ -56,7 +58,7 @@ These five are every list the registry has. Everything you create is named `QA-<
 
 ## 3. The outside view
 
-From this machine, which is the owner's laptop and so is allowed on 22 only (O154, O165):
+From this machine, the owner's laptop, the only one allowed on 22 once step 1 passed (O154, O165):
 
 - **Ports.** `curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://<ip>:<port>/` for 3000, 8000, 8001, 8002, 5432 and `nc -zv -w 5 <ip> <port>` for good measure. Expected: 3000 answers; 8000, 8001, 8002, 5432 time out (O114, O154). Read the security group by id and compare its rules with O154 and O165: only 3000 and ICMP (ping, as in the deploy README) open to `0.0.0.0/0`; 22 only to one `/32`; no rule for 8000 and no leftover `github-deploy-*` rule.
 - **What the responses leak.** Headers (`curl -sI`): `Server`, `X-Powered-By`, versions. Error bodies: no traceback, no file path, no SQL, no stack in any 4xx/5xx. Is `/docs` meant to be public (Y13 says it came back for the frontend)? Does `/openapi.json` reveal anything it shouldn't?
