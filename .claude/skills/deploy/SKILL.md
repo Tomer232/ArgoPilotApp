@@ -22,7 +22,7 @@ The old instance `i-02119bbbf95e78e0c` is terminated (O155); never use its id.
 - **Confirm the caller first.** Before any other AWS call, run `sts` `GetCallerIdentity`; the `Arn` must be `arn:aws:iam::228281126655:user/tomer.k`. Anything else: stop and tell the owner.
 - Every AWS call names the instance by id (`InstanceIds=["i-0547647c9f0195866"]`). Never by name, tag or filter, never a call without an id, never "all instances". Never touch a resource named or tagged `tomer.f`, `tomerf` or another student's name, even to read it on purpose.
 - The only AWS calls this skill makes itself are `GetCallerIdentity`, `DescribeInstances` and, when the instance is stopped, `StartInstances` on that id. Never stop, reboot, terminate or modify anything, and never touch the security group or the Elastic IP. The `deploy` workflow opens port 22 for its own runner for the length of a run and always removes that rule; it is the only thing that does. If the emergency SSH path below times out because the owner's IP changed, tell the owner to update the port 22 rule in the console.
-- Use the AWS MCP tool (`aws___run_script`, region `us-east-1`); there is no AWS CLI in WSL.
+- **How to call AWS:** the AWS MCP tool `aws___run_script`, region `us-east-1`. If it asks for a new sign-in, use the Windows AWS CLI, from `/mnt/c`: `"/mnt/c/Program Files/Amazon/AWSCLIV2/aws.exe" --profile turbobid-course --region us-east-1 ...` (its default profile is another account).
 
 ## 1. Merged
 
